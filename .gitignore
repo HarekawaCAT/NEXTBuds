@@ -21,3 +21,7 @@ Thumbs.db
 # Local data
 *.log
 *.tmp
+
+# temp screenshots
+_check.png
+_tmp*.png
