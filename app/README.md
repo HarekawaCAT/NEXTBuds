@@ -1,0 +1,57 @@
+# 桌面外壳 / Desktop shell
+
+把 `design/mockup.html` 装进 **PySide6 + QWebEngineView**，通过 `QWebChannel` 注入桥对象
+`pyBridge`，界面侧见 [`docs/bridge.md`](../docs/bridge.md)。
+
+## 运行
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r app\requirements.txt
+.\.venv\Scripts\python.exe app\main.py
+```
+
+打开设置窗口：
+
+```powershell
+.\.venv\Scripts\python.exe app\main.py --settings
+```
+
+无界面冒烟测试（CI 可跑）：
+
+```powershell
+$env:QT_QPA_PLATFORM="offscreen"
+.\.venv\Scripts\python.exe app\main.py --smoke
+```
+
+输出 `冒烟测试结果：PASS` 表示：页面加载成功 → `qwebchannel.js` 注入成功 →
+界面调用了 `pyBridge.getSnapshot()`，桥已连通。
+
+## 目前的状态
+
+| 部分 | 状态 |
+|---|---|
+| WebEngine 渲染设计稿 | ✅ |
+| QWebChannel 桥（MockBridge） | ✅ 已验证 |
+| 桥的界面侧回退（无宿主仍可演示） | ✅ |
+| 独立面板窗口 / 设置窗口 | ⬜ 待做（现在加载的是设计舞台） |
+| 托盘图标 + 菜单 | ⬜ |
+| 全局热键（RegisterHotKey） | ⬜ |
+| 接入 OpenFreebuds 核心 | ⬜ |
+
+## 文件
+
+| 文件 | 说明 |
+|---|---|
+| `main.py` | 入口：QApplication、WebEngine 视图、QWebChannel、注入 qwebchannel.js |
+| `bridge.py` | `MockBridge`：演示数据 + 记录界面调用；接真机时换 `OfbBridge` |
+| `requirements.txt` | PySide6 |
+
+## 接 OpenFreebuds 的计划
+
+1. 拉取 OpenFreebuds 源码，`pip install -e` 或直接把 `openfreebuds` 包放进 `vendor/`
+2. 新增 `app/ofb_bridge.py`，实现与 `MockBridge` 相同的槽/信号
+3. `main.py` 里换一行：`bridge = OfbBridge()`
+4. 设备事件 → `stateChanged.emit(json)` 推送快照
+
+> GPL-3.0：整合后的项目仍以 GPL-3.0 发布，保留上游版权声明（见根目录 `LICENSE` / `CREDITS.md`）。
