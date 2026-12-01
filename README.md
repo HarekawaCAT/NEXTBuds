@@ -25,7 +25,7 @@ HUAWEI FreeBuds 的 Windows 桌面客户端：托盘常驻、全局热键、电�
 
 | 层 | 选型 |
 |---|---|
-| 协议与设备控制 | Python，复用 OpenFreebuds 核心（`openfreebuds` / `openfreebuds_backend`） |
+| 协议与设备控制 | Python，复用 OpenFreebuds 核心（`openfreebuds` / `openfreebuds_backend`），已接入 |
 | 外壳 | PySide6：托盘、全局热键、单实例、开机自启 |
 | 界面 | 自研 HTML/CSS/JS，通过 `QWebEngineView` + `队列轮询` 与外壳通信 |
 

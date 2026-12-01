@@ -3381,9 +3381,20 @@
       if (!data) return;
       if (data.toast) { showToast(String(data.toast)); return; }
       if (data.stateKey && STATES[data.stateKey]) applyState(data.stateKey);
+      if (typeof data.connected === 'boolean' && !data.stateKey) {
+        root.dataset.state = data.connected ? (data.charging ? 'charging' : 'connected') : 'disconnected';
+      }
+      if (Array.isArray(data.battery) && data.battery.length) {
+        renderBattery(data.battery.map((b) => ({ label: b.label, value: b.value })));
+      }
       if (data.ancMode && ['off', 'anc', 'awareness'].includes(data.ancMode)) {
         ancMode = data.ancMode;
         syncAncUi();
+      }
+      if (typeof data.level === 'number') {
+        document.querySelectorAll('#levels .chip').forEach((chip) => {
+          chip.setAttribute('aria-pressed', String(Number(chip.dataset.level) === data.level));
+        });
       }
     }
   };

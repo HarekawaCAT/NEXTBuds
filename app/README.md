@@ -34,7 +34,7 @@ python -m venv .venv
 | 托盘图标 + 菜单 | ✅ |
 | 面板失焦收起 / 贴任务栏定位 | ✅ |
 | 全局热键（RegisterHotKey） | ✅ |
-| 接入 OpenFreebuds 核心 | ⬜ |
+| 接入 OpenFreebuds 核心 | ✅ `--engine real`（需系统蓝牙已连接） |
 
 ## 文件
 
@@ -42,6 +42,8 @@ python -m venv .venv
 |---|---|
 | `main.py` | 入口：窗口、托盘、轮询、热键接线 |
 | `bridge.py` | `MockBridge`：演示数据与界面调用处理 |
+| `ofb_bridge.py` | `OfbBridge`：OpenFreebuds 引擎（真数据） |
+| `bt_win32.py` | 蓝牙设备查询、打开系统蓝牙设置 |
 | `hotkeys.py` | Win32 全局热键 |
 | `requirements.txt` | PySide6 |
 
@@ -77,4 +79,32 @@ $env:QT_QPA_PLATFORM="offscreen"
 ```powershell
 .\.venv\Scripts\python.exe app\main.py --smoke-bt
 .\.venv\Scripts\python.exe app\main.py --open-bt
+```
+
+## 真机数据
+
+先装 OpenFreebuds（版本闸门是 3.14~3.15，本机 3.15 需要 `--ignore-requires-python`）：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install --ignore-requires-python -e ..\OpenFreebuds
+```
+
+启动真机引擎：
+
+```powershell
+.\.venv\Scripts\python.exe app\main.py --engine real `
+  --device "HUAWEI FreeBuds Pro 2" --address 30:66:D0:77:9C:37
+```
+
+注意事项：
+
+- 耳机要先在系统蓝牙里连上，程序不做连接
+- 华为电脑管家运行时会占住 SPP 通道，此时引擎拿不到数据，快照为 `connected: false`
+- 未指定 `--engine real` 时仍用 `MockBridge`，没有耳机也能演示界面
+
+引擎快照自检：
+
+```powershell
+.\.venv\Scripts\python.exe app\main.py --smoke-ofb      # 属性 → 快照转换
+.\.venv\Scripts\python.exe app\main.py --smoke-engine   # 后台线程 + 信号
 ```

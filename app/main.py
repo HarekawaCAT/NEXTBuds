@@ -47,10 +47,14 @@ def page_url(*, panel: bool) -> QUrl:
 
 
 class BridgeView(QWebEngineView):
-    def __init__(self, bridge: MockBridge, parent=None):
+    def __init__(self, bridge, parent=None):
         super().__init__(parent)
         self.bridge = bridge
-        bridge.on_send = self.send_to_page
+        if hasattr(bridge, "signals"):
+            bridge.signals.snapshot.connect(self.send_to_page)
+            bridge.signals.toast.connect(self._send_toast)
+        else:
+            bridge.on_send = self.send_to_page
 
         self.loadFinished.connect(self._on_load)
         self._poll = QTimer(self)
@@ -61,6 +65,9 @@ class BridgeView(QWebEngineView):
         self.page().runJavaScript(
             f"window.NEXTBuds && window.NEXTBuds.applySnapshot({json.dumps(text)})"
         )
+
+    def _send_toast(self, text: str) -> None:
+        self.send_to_page(json.dumps({"toast": text}, ensure_ascii=False))
 
     def _on_load(self, ok: bool) -> None:
         if not ok:
@@ -196,9 +203,9 @@ class SettingsWindow(QWidget):
 class TrayApp:
     """托盘、面板与设置窗口的协调器。"""
 
-    def __init__(self, app: QApplication):
+    def __init__(self, app: QApplication, bridge=None):
         self.app = app
-        self.bridge = MockBridge()
+        self.bridge = bridge or MockBridge()
         self._panel: PanelWindow | None = None
         self._settings: SettingsWindow | None = None
 
@@ -440,6 +447,49 @@ def run_smoke_bt(app: QApplication) -> int:
     return 0
 
 
+def run_smoke_ofb(app: QApplication) -> int:
+    """引擎快照自检。"""
+    from ofb_bridge import build_snapshot
+
+    props = {
+        "battery": {"left": 100, "right": 98, "case": 64, "is_charging": "true"},
+        "anc": {"mode": "cancellation", "level": "ultra"},
+    }
+    snap = build_snapshot(props, 3)
+    expected = {
+        "connected": True,
+        "charging": True,
+        "battery": [
+            {"label": "左耳", "value": 100},
+            {"label": "右耳", "value": 98},
+            {"label": "充电盒", "value": 64},
+        ],
+        "ancMode": "anc",
+        "level": 2,
+    }
+    ok = snap == expected
+    _finish("ofb", ok, json.dumps(snap, ensure_ascii=False))
+    return 0
+
+
+def run_smoke_engine(app: QApplication, device: str = '', address: str = '') -> int:
+    """引擎线程自检。"""
+    from ofb_bridge import OfbBridge
+
+    got = {"toast": None, "snap": None}
+
+    bridge = OfbBridge(device, address)
+    bridge.signals.toast.connect(lambda text: got.__setitem__("toast", text))
+    bridge.signals.snapshot.connect(lambda text: got.__setitem__("snap", text))
+
+    def finish() -> None:
+        ok = got["snap"] is not None or got["toast"] is not None
+        _finish("engine", ok, f"snapshot={got['snap']} toast={got['toast']}")
+
+    QTimer.singleShot(8000, finish)
+    return app.exec()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--panel", action="store_true", help="启动即打开面板")
@@ -449,6 +499,11 @@ def main() -> int:
     parser.add_argument("--smoke-hotkeys", action="store_true", help="热键自检")
     parser.add_argument("--smoke-hotkey-fire", action="store_true", help="热键触发自检")
     parser.add_argument("--smoke-bt", action="store_true", help="蓝牙模块自检")
+    parser.add_argument("--smoke-ofb", action="store_true", help="引擎快照自检")
+    parser.add_argument("--smoke-engine", action="store_true", help="引擎线程自检")
+    parser.add_argument("--engine", choices=["mock", "real"], default="mock", help="数据引擎")
+    parser.add_argument("--device", default="", help="设备名")
+    parser.add_argument("--address", default="", help="蓝牙地址")
     parser.add_argument("--open-bt", action="store_true", help="打开系统蓝牙设置")
     parser.add_argument("--page", choices=["panel", "settings"], default="settings")
     args = parser.parse_args()
@@ -474,12 +529,22 @@ def main() -> int:
         return run_smoke_hotkey_fire(app)
     if args.smoke_bt:
         return run_smoke_bt(app)
+    if args.smoke_ofb:
+        return run_smoke_ofb(app)
+    if args.smoke_engine:
+        return run_smoke_engine(app, args.device, args.address)
     if args.open_bt:
         from bt_win32 import open_bluetooth_settings
 
         return 0 if open_bluetooth_settings() else 1
 
-    tray = TrayApp(app)
+    bridge = MockBridge()
+    if args.engine == "real":
+        from ofb_bridge import OfbBridge
+
+        bridge = OfbBridge(args.device, args.address)
+
+    tray = TrayApp(app, bridge)
     if args.panel:
         tray.panel.show()
     if args.settings:
