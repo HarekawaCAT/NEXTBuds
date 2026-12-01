@@ -13,7 +13,7 @@ HUAWEI FreeBuds 的 Windows 桌面客户端：托盘常驻、全局热键、电�
 
 ### 功能（规划）
 
-- 托盘图标显示左右耳电量，按阈值着色（`>80%` / `<20%` / `<10%`，浅色与深色各一套）
+- 托盘图标显示左右耳电量，按阈值着色（`>80%`/ <20%`/ <10%`，浅色与深色各一套）
 - 降噪三段（降噪 / 关闭 / 透传）+ 华为档位（智能 / 轻度 / 均衡 / 深度）
 - 入耳检测、自动暂停、透传人声、电量通知
 - 多设备列表、重命名、设备信息（协议原始字段）
@@ -69,7 +69,7 @@ A Windows desktop client for HUAWEI FreeBuds: always-on tray, global hotkeys, ba
 
 ### Features (planned)
 
-- Tray battery for L/R with threshold colors (`>80%` / `<20%` / `<10%`, separate palettes for light & dark)
+- Tray battery for L/R with threshold colors (`>80% / <20% / <10%`, separate palettes for light & dark)
 - ANC modes (noise cancelling / off / transparency) plus HUAWEI levels
 - In-ear detection, auto-pause, voice passthrough, battery notifications
 - Device list, rename, raw protocol fields
