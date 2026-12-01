@@ -1,29 +1,42 @@
 """NEXTBuds 桌面外壳。
 
-- 托盘面板：无边框窗口，加载 design/mockup.html?app=1&panel=1
-- 设置窗口：普通窗口，加载 design/mockup.html?app=1&settings=1
-- 两边的界面都通过 QWebChannel 连到 bridge.py 里的对象
+- 托盘：左键开/关面板，右键菜单（设置、退出）
+- 面板：无边框置顶窗口，失焦自动收起，位置贴任务栏右下角
+- 设置窗口：普通窗口
+- 界面侧通过 QWebChannel 连到 bridge.py 的对象
 
 用法：
-    python app/main.py                 # 打开设置窗口
-    python app/main.py --panel         # 只打开面板
-    python app/main.py --both          # 面板 + 设置
-    python app/main.py --smoke         # 无界面自检（两个页面都加载并检查）
+    python app/main.py                 # 常驻托盘
+    python app/main.py --settings      # 启动即打开设置
+    python app/main.py --panel         # 启动即打开面板
+    python app/main.py --smoke --page panel|settings   # 无界面自检
+    python app/main.py --smoke-tray    # 托盘自检（会短暂出现图标）
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
+import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QFile, QIODevice, QTimer, QUrl, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QEvent, QFile, QIODevice, QRectF, QTimer, QUrl, Qt
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QCursor,
+    QGuiApplication,
+    QIcon,
+    QPainter,
+    QPen,
+    QPixmap,
+)
 from PySide6.QtWebChannel import QWebChannel
 from PySide6.QtWebEngineCore import QWebEngineScript
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QVBoxLayout, QWidget
 
 from bridge import MockBridge
 
@@ -43,8 +56,8 @@ def qwebchannel_source() -> str:
     """读取 Qt 内置的 qwebchannel.js（编译在 qrc 里）。"""
     global _qwebchannel_source
     if _qwebchannel_source is None:
-        res = QFile(":/qtwebchannel/qwebchannel.js")
         _qwebchannel_source = ""
+        res = QFile(":/qtwebchannel/qwebchannel.js")
         if res.open(QIODevice.ReadOnly):
             _qwebchannel_source = bytes(res.readAll()).decode("utf-8")
             res.close()
@@ -52,7 +65,6 @@ def qwebchannel_source() -> str:
 
 
 def make_view(bridge: MockBridge) -> QWebEngineView:
-    """建立视图 + 通道 + 注入 qwebchannel.js。"""
     view = QWebEngineView()
     channel = QWebChannel()
     channel.registerObject("pyBridge", bridge)
@@ -80,8 +92,54 @@ def page_url(*, panel: bool) -> QUrl:
     return url
 
 
+def system_is_light() -> bool:
+    try:
+        import winreg
+
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        )
+        value, _ = winreg.QueryValueEx(key, "AppsUseLightTheme")
+        winreg.CloseKey(key)
+        return bool(value)
+    except Exception:
+        return False
+
+
+def make_tray_icon() -> QIcon:
+    """程序化绘制耳机图标（任务栏大小），随系统明暗取黑/白。"""
+    icon = QIcon()
+    for size in (16, 20, 24, 32, 48, 64):
+        pm = QPixmap(size, size)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+
+        color = QColor("#1b1b1b") if system_is_light() else QColor("#f2f2f2")
+        pen = QPen(color)
+        pen.setWidthF(max(1.4, size * 0.10))
+        pen.setCapStyle(Qt.RoundCap)
+        p.setPen(pen)
+        p.setBrush(Qt.NoBrush)
+        margin = size * 0.16
+        head = QRectF(margin, margin * 1.1, size - margin * 2, (size - margin * 2) * 0.92)
+        p.drawArc(head, 0, 180 * 16)
+
+        p.setPen(Qt.NoPen)
+        p.setBrush(color)
+        pad_w = size * 0.20
+        pad_h = size * 0.30
+        pad_y = size * 0.58
+        p.drawRoundedRect(QRectF(size * 0.13, pad_y, pad_w, pad_h), pad_w / 2, pad_w / 2)
+        p.drawRoundedRect(QRectF(size - size * 0.13 - pad_w, pad_y, pad_w, pad_h), pad_w / 2, pad_w / 2)
+        p.end()
+        icon.addPixmap(pm)
+    return icon
+
+
 class PanelWindow(QWidget):
-    """托盘面板：无边框、置顶、透明背景。"""
+    """托盘面板：无边框、置顶、透明背景、失焦收起。"""
 
     def __init__(self, bridge: MockBridge):
         super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint)
@@ -92,7 +150,6 @@ class PanelWindow(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.view)
         self.resize(PANEL_WIDTH, PANEL_FALLBACK_HEIGHT)
-
         self.view.loadFinished.connect(self._on_load)
         self.view.load(page_url(panel=True))
 
@@ -113,11 +170,29 @@ class PanelWindow(QWidget):
         if h > 0:
             self.resize(PANEL_WIDTH, h)
 
+    # 点击别处自动收起
+    def event(self, e) -> bool:
+        if e.type() == QEvent.WindowDeactivate and self.isVisible():
+            self.hide()
+        return super().event(e)
+
+    def popup_near_tray(self) -> None:
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        area = screen.availableGeometry()
+        size = self.size()
+        x = area.right() - size.width() - 12
+        y = area.bottom() - size.height() - 12
+        self.move(x, y)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
 
 class SettingsWindow(QWidget):
     def __init__(self, bridge: MockBridge):
         super().__init__(None, Qt.Window)
         self.setWindowTitle("NEXTBuds")
+        self.setWindowIcon(make_tray_icon())
         self.view = make_view(bridge)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -126,30 +201,98 @@ class SettingsWindow(QWidget):
         self.view.load(page_url(panel=False))
 
 
+class TrayApp:
+    """把托盘、面板、设置窗串起来。"""
+
+    def __init__(self, app: QApplication, bridge: MockBridge):
+        self.app = app
+        self.bridge = bridge
+        self._panel: PanelWindow | None = None
+        self._settings: SettingsWindow | None = None
+
+        self.tray = QSystemTrayIcon(make_tray_icon())
+        self.tray.setToolTip("NEXTBuds")
+        self.tray.show()
+
+        menu = QMenu()
+        act_settings = QAction("设置", menu)
+        act_settings.triggered.connect(self.open_settings)
+        act_quit = QAction("退出 NEXTBuds", menu)
+        act_quit.triggered.connect(self.quit)
+        menu.addAction(act_settings)
+        menu.addSeparator()
+        menu.addAction(act_quit)
+        self.tray.setContextMenu(menu)
+        self._menu = menu
+
+        self.tray.activated.connect(self._on_tray_activated)
+
+    @property
+    def panel(self) -> PanelWindow:
+        if self._panel is None:
+            self._panel = PanelWindow(self.bridge)
+        return self._panel
+
+    @property
+    def settings(self) -> SettingsWindow:
+        if self._settings is None:
+            self._settings = SettingsWindow(self.bridge)
+        return self._settings
+
+    def _on_tray_activated(self, reason) -> None:
+        if reason == QSystemTrayIcon.Trigger:  # 左键
+            if self.panel.isVisible():
+                self.panel.hide()
+            else:
+                self.panel.popup_near_tray()
+        elif reason == QSystemTrayIcon.DoubleClick:
+            self.open_settings()
+
+    def open_settings(self) -> None:
+        self.settings.show()
+        self.settings.raise_()
+        self.settings.activateWindow()
+
+    def toggle_panel(self) -> None:
+        if self.panel.isVisible():
+            self.panel.hide()
+        else:
+            self.panel.popup_near_tray()
+
+    def quit(self) -> None:
+        self.tray.hide()
+        self.app.quit()
+
+
+# ---------------------------------------------------------------- smoke tests
+
+
+def _finish(page: str, ok: bool, detail: str) -> None:
+    log.info("  %-9s %s  %s", page, "PASS" if ok else "FAIL", detail)
+    log.info("冒烟测试结果：%s", "PASS" if ok else "FAIL")
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0 if ok else 1)
+
+
 def run_smoke(app: QApplication, page: str) -> int:
-    """加载单个页面，检查 app-mode DOM 与桥。"""
+    """无界面：加载页面并检查 app-mode DOM + 桥。"""
     is_panel = page == "panel"
     probe = (
-        "JSON.stringify({mode: document.body.className, flyout: !!document.querySelector('.flyout'),"
-        " win: !!document.querySelector('.window'), bridge: !!(window.NEXTBuds && window.NEXTBuds.available)})"
+        "JSON.stringify({mode: document.body.className,"
+        " flyout: !!document.querySelector('.flyout'),"
+        " win: !!document.querySelector('.window'),"
+        " bridge: !!(window.NEXTBuds && window.NEXTBuds.available)})"
     )
-    url = page_url(panel=is_panel)
     view = make_view(MockBridge())
     view.resize(400 if is_panel else 800, 560 if is_panel else 620)
-
-    state = {"done": False}
+    done = {"v": False}
 
     def finish(ok: bool, detail: str) -> None:
-        if state["done"]:
+        if done["v"]:
             return
-        state["done"] = True
-        log.info("  %-9s %s  %s", page, "PASS" if ok else "FAIL", detail)
-        log.info("冒烟测试结果：%s", "PASS" if ok else "FAIL")
-        # offscreen 平台下 WebEngine 析构会偶发访问冲突，冒烟模式直接退出进程
-        sys.stdout.flush()
-        sys.stderr.flush()
-        import os
-        os._exit(0 if ok else 1)
+        done["v"] = True
+        _finish(page, ok, detail)
 
     def on_loaded(ok: bool) -> None:
         if not ok:
@@ -157,29 +300,60 @@ def run_smoke(app: QApplication, page: str) -> int:
             return
 
         def on_result(value) -> None:
-            info = {}
             try:
-                import json as _json
-                info = _json.loads(value) if value else {}
+                info = json.loads(value) if value else {}
             except Exception:
-                pass
+                info = {}
             good = bool(info.get("bridge")) and bool(info.get("flyout") or info.get("win"))
             finish(good, f"mode={info.get('mode', '?')} bridge={info.get('bridge')}")
 
         view.page().runJavaScript(probe, 0, on_result)
 
     view.loadFinished.connect(on_loaded)
-    view.load(url)
+    view.load(page_url(panel=is_panel))
     QTimer.singleShot(60000, lambda: finish(False, "timeout"))
+    return app.exec()
+
+
+def run_smoke_tray(app: QApplication) -> int:
+    """托盘自检：构造托盘与面板，确认能创建、能弹出、能收起。"""
+    log.info("系统托盘可用：%s", QSystemTrayIcon.isSystemTrayAvailable())
+
+    tray = TrayApp(app, MockBridge())
+    problems = []
+
+    if not QSystemTrayIcon.isSystemTrayAvailable():
+        problems.append("tray unavailable")
+
+    icon = make_tray_icon()
+    if icon.isNull():
+        problems.append("icon is null")
+
+    tray.panel.show()
+    if not tray.panel.isVisible():
+        problems.append("panel did not show")
+
+    tray.panel.hide()
+    if tray.panel.isVisible():
+        problems.append("panel did not hide")
+
+    log.info("托盘图标：%s，面板尺寸：%sx%s", "ok" if not icon.isNull() else "null",
+             tray.panel.width(), tray.panel.height())
+
+    def done() -> None:
+        _finish("tray", not problems, "problems=" + (",".join(problems) if problems else "none"))
+
+    QTimer.singleShot(1500, done)
     return app.exec()
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--panel", action="store_true", help="只打开面板")
-    parser.add_argument("--both", action="store_true", help="面板 + 设置")
-    parser.add_argument("--smoke", action="store_true", help="无界面自检")
-    parser.add_argument("--page", choices=["panel", "settings"], default="settings", help="--smoke 时检查哪个页面")
+    parser.add_argument("--panel", action="store_true", help="启动即打开面板")
+    parser.add_argument("--settings", action="store_true", help="启动即打开设置")
+    parser.add_argument("--smoke", action="store_true", help="无界面页面自检")
+    parser.add_argument("--smoke-tray", action="store_true", help="托盘自检")
+    parser.add_argument("--page", choices=["panel", "settings"], default="settings")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
@@ -187,6 +361,7 @@ def main() -> int:
     QApplication.setAttribute(Qt.AA_ShareOpenGLContexts, True)
     app = QApplication(sys.argv)
     app.setApplicationName("NEXTBuds")
+    app.setQuitOnLastWindowClosed(False)
 
     if not UI_FILE.exists():
         log.error("找不到界面文件：%s", UI_FILE)
@@ -194,20 +369,15 @@ def main() -> int:
 
     if args.smoke:
         return run_smoke(app, args.page)
+    if args.smoke_tray:
+        return run_smoke_tray(app)
 
-    bridge = MockBridge()
-    windows: list[QWidget] = []
-
+    tray = TrayApp(app, MockBridge())
     if args.panel:
-        windows.append(PanelWindow(bridge))
-    elif args.both:
-        windows.append(PanelWindow(bridge))
-        windows.append(SettingsWindow(bridge))
-    else:
-        windows.append(SettingsWindow(bridge))
+        tray.panel.show()
+    if args.settings:
+        tray.open_settings()
 
-    for win in windows:
-        win.show()
     return app.exec()
 
 

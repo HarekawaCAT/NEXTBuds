@@ -29,7 +29,13 @@ python -m venv .venv
 .\.venv\Scripts\python.exe app\main.py --settings
 ```
 
-无界面冒烟测试（CI 可跑）：
+托盘自检（会短暂出现托盘图标）：
+
+```powershell
+.\.venv\Scripts\python.exe app\main.py --smoke-tray
+```
+
+无界面冒烟测试（CI 可跑，建议重定向到文件，直接管道可能触发 Qt 退出竞态）：
 
 ```powershell
 $env:QT_QPA_PLATFORM="offscreen"
@@ -48,8 +54,8 @@ $env:QT_QPA_PLATFORM="offscreen"
 | QWebChannel 桥（MockBridge） | ✅ 已验证 |
 | 桥的界面侧回退（无宿主仍可演示） | ✅ |
 | 独立面板窗口 / 设置窗口 | ✅ app-mode 已拆分 |
-| 托盘图标 + 菜单 | ⬜ |
-| 全局热键（RegisterHotKey） | ⬜ |
+| 托盘图标 + 菜单 | ✅ 左键开关面板，右键菜单（设置/退出） |
+| 面板失焦收起 / 贴任务栏定位 | ✅ |`n| 全局热键（RegisterHotKey） | ⬜ |
 | 接入 OpenFreebuds 核心 | ⬜ |
 
 ## 文件

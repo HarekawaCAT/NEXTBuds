@@ -27,3 +27,5 @@ _check.png
 _tmp*.png
 design/_*.png
 
+_smoke*.log
+
