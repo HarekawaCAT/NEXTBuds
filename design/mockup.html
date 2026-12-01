@@ -2516,6 +2516,7 @@
 
   // ---- connect flow
   function connectFlow() {
+    if (NB.call('setConnected', 'true')) return;
     applyState('connecting');
     setTimeout(() => {
       applyState('connected');
@@ -2526,6 +2527,7 @@
   document.getElementById('connectBtn').addEventListener('click', connectFlow);
 
   document.getElementById('disconnectBtn').addEventListener('click', () => {
+    if (NB.call('setConnected', 'false')) return;
     applyState('disconnected');
     showToast('已断开');
   });
@@ -2536,6 +2538,7 @@
     if (!btn) return;
     ancMode = btn.dataset.mode;
     syncAncUi();
+    NB.call('setAncMode', ancMode);
     const label = { off: '关闭', anc: '降噪', awareness: '通透' }[ancMode];
     showToast(`降噪：${label}`);
   });
@@ -2545,6 +2548,7 @@
     if (!chip) return;
     document.querySelectorAll('#levels .chip').forEach((c) => c.setAttribute('aria-pressed', 'false'));
     chip.setAttribute('aria-pressed', 'true');
+    NB.call('setAncLevel', Number(chip.dataset.level));
     showToast(`档位：${chip.textContent.trim()}`);
   });
 
@@ -2552,6 +2556,7 @@
     const el = e.currentTarget;
     const on = el.getAttribute('aria-checked') === 'true';
     el.setAttribute('aria-checked', String(!on));
+    NB.call('setProperty', 'voice', String(!on));
     showToast(on ? '透传人声：关' : '透传人声：开');
   });
 
@@ -2979,6 +2984,7 @@
       const on = toggle.getAttribute('aria-checked') === 'true';
       toggle.setAttribute('aria-checked', String(!on));
       devSettings[key][t] = !on;
+      NB.call('setProperty', `${key}.${t}`, String(!on));
       showToast(`${toggle.getAttribute('aria-label')}：${on ? '关' : '开'}`);
       return;
     }
@@ -3029,6 +3035,7 @@
       const on = btn.getAttribute('aria-checked') !== 'true';
       btn.setAttribute('aria-checked', String(on));
       const key = btn.dataset.setting;
+      if (key) NB.call('setProperty', key, String(on));
       if (key === 'showBattery') {
         generalSettings.showBattery = on;
         updateTrayBattery();
@@ -3148,6 +3155,7 @@
   themeBtn.addEventListener('click', () => {
     themeMode = themeOrder[(themeOrder.indexOf(themeMode) + 1) % themeOrder.length];
     applyTheme();
+    NB.call('setTheme', themeMode);
     document.querySelectorAll('input[name="theme"]').forEach((r) => { r.checked = r.value === themeMode; });
   });
   media.addEventListener('change', () => { if (themeMode === 'auto') applyTheme(); });
@@ -3157,6 +3165,7 @@
       if (!radio.checked) return;
       themeMode = radio.value;
       applyTheme();
+      NB.call('setTheme', themeMode);
     });
   });
 
@@ -3213,6 +3222,7 @@
       return;
     }
     HOTKEYS[recordingHk] = parts;
+    NB.call('setHotkey', recordingHk, parts.join('+'));
     recordingHk = null;
     renderHotkeys();
     showToast('热键已更新');
@@ -3309,6 +3319,67 @@
     }
   });
 
+  // ---- 宿主桥接层
+  // 宿主（PySide6 + QWebEngine + QWebChannel）存在时通过 window.pyBridge 收发数据；
+  // 浏览器直接打开时没有宿主，所有调用静默失败，界面继续用演示数据运行。
+  const NB = {
+    host: null,
+    get available() { return !!NB.host; },
+
+    async init() {
+      if (typeof QWebChannel !== 'function' || !window.qt || !qt.webChannelTransport) return;
+      await new Promise((resolve) => {
+        try {
+          new QWebChannel(qt.webChannelTransport, (channel) => {
+            NB.host = (channel.objects && channel.objects.pyBridge) || null;
+            resolve();
+          });
+        } catch (err) {
+          resolve();
+        }
+      });
+      if (!NB.host) return;
+
+      if (NB.host.stateChanged && NB.host.stateChanged.connect) {
+        NB.host.stateChanged.connect((payload) => NB.applySnapshot(payload));
+      }
+      try {
+        const snapshot = await NB.host.getSnapshot();
+        if (snapshot) NB.applySnapshot(snapshot);
+      } catch (err) {
+        /* 宿主未实现时忽略 */
+      }
+    },
+
+    // 调用宿主方法；宿主缺失或方法不存在时返回 false，调用方据此回落到本地演示逻辑
+    call(method, ...args) {
+      if (!NB.host || typeof NB.host[method] !== 'function') return false;
+      try {
+        NB.host[method](...args);
+        return true;
+      } catch (err) {
+        return false;
+      }
+    },
+
+    // 宿主推送的设备快照 → 复用现有渲染
+    applySnapshot(payload) {
+      let data = payload;
+      try {
+        if (typeof payload === 'string') data = JSON.parse(payload);
+      } catch (err) {
+        return;
+      }
+      if (!data) return;
+      if (data.stateKey && STATES[data.stateKey]) applyState(data.stateKey);
+      if (data.ancMode && ['off', 'anc', 'awareness'].includes(data.ancMode)) {
+        ancMode = data.ancMode;
+        syncAncUi();
+      }
+    }
+  };
+  window.NEXTBuds = NB;
+
   // ---- init
   const params = new URLSearchParams(location.search);
   const themeParam = params.get('theme');
@@ -3350,6 +3421,8 @@
     generalSettings.showBattery = false;
     updateTrayBattery();
   }
+
+  NB.init();
 </script>
 </body>
 </html>

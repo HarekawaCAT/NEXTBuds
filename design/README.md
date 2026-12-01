@@ -2,6 +2,16 @@
 
 `mockup.html` 是 NEXTBuds 的界面设计稿，单文件、无外部依赖，直接用浏览器打开即可。
 
+## 数据来源
+
+界面通过内置桥接层 `NB` 取数：
+
+- **有宿主**（PySide6 + QWebEngine + QWebChannel）：走 `window.pyBridge`，方法见 [`../docs/bridge.md`](../docs/bridge.md)
+- **无宿主**（浏览器直接打开）：所有桥调用静默失败，界面使用内演示数据
+
+控制台可用 `window.NEXTBuds` 检查桥状态。
+
+## 调试参数
 ## 能做什么
 
 - 模拟任务栏托盘图标（电量 / 状态）
