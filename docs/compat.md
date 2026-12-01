@@ -91,5 +91,5 @@ python -m venv .venv
 ## 待办
 
 1. 关闭华为电脑管家后重跑真机验证
-2. 决定是否安装 BluetoothCLTools，或用 winsdk 自实现
+2. ~~决定是否安装 BluetoothCLTools~~ → 已用 ctypes 自实现（`app/bt_win32.py`）
 3. 若长期跟进上游，建议用 Python **3.14** 虚拟环境，避免每次 `--ignore-requires-python`

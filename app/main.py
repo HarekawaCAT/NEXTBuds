@@ -418,6 +418,28 @@ def run_smoke_hotkey_fire(app: QApplication) -> int:
     return app.exec()
 
 
+def run_smoke_bt(app: QApplication) -> int:
+    """蓝牙模块自检。"""
+    from bt_win32 import is_connected, list_paired, parse_address
+
+    problems = []
+    devices = list_paired()
+    log.info("已配对设备：%s", [(d["name"], d["connected"]) for d in devices])
+    if not devices:
+        problems.append("no paired devices")
+
+    for device in devices:
+        try:
+            if parse_address(device["address"]) <= 0:
+                problems.append(f"parse:{device['address']}")
+        except ValueError:
+            problems.append(f"parse:{device['address']}")
+        is_connected(device["address"])
+
+    _finish("bt", not problems, "problems=" + (",".join(problems) if problems else "none"))
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--panel", action="store_true", help="启动即打开面板")
@@ -426,6 +448,9 @@ def main() -> int:
     parser.add_argument("--smoke-tray", action="store_true", help="托盘自检")
     parser.add_argument("--smoke-hotkeys", action="store_true", help="热键自检")
     parser.add_argument("--smoke-hotkey-fire", action="store_true", help="热键触发自检")
+    parser.add_argument("--smoke-bt", action="store_true", help="蓝牙模块自检")
+    parser.add_argument("--bt-connect", metavar="ADDR", help="按地址连接")
+    parser.add_argument("--bt-disconnect", metavar="ADDR", help="按地址断开")
     parser.add_argument("--page", choices=["panel", "settings"], default="settings")
     args = parser.parse_args()
 
@@ -448,6 +473,14 @@ def main() -> int:
         return run_smoke_hotkeys(app)
     if args.smoke_hotkey_fire:
         return run_smoke_hotkey_fire(app)
+    if args.smoke_bt:
+        return run_smoke_bt(app)
+    if args.bt_connect or args.bt_disconnect:
+        from bt_win32 import connect, disconnect
+
+        if args.bt_connect:
+            return 0 if connect(args.bt_connect) else 1
+        return 0 if disconnect(args.bt_disconnect) else 1
 
     tray = TrayApp(app)
     if args.panel:

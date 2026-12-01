@@ -68,3 +68,14 @@ $env:QT_QPA_PLATFORM="offscreen"
 4. 设备事件回调里调用 `bridge.push()`
 
 > GPL-3.0：整合后仍以 GPL-3.0 发布，保留上游版权声明（见根目录 `LICENSE` / `CREDITS.md`）。
+
+## 蓝牙连接 / 断开
+
+不依赖 Bluetooth Command Line Tools，直接用 `bthprops.cpl` 的
+`BluetoothSetServiceState` 开关 HFP(0x111e) 与 A2DP Sink(0x110b)：
+
+```powershell
+.\.venv\Scripts\python.exe app\main.py --smoke-bt
+.\.venv\Scripts\python.exe app\main.py --bt-connect 30:66:D0:77:9C:37
+.\.venv\Scripts\python.exe app\main.py --bt-disconnect 30:66:D0:77:9C:37
+```
