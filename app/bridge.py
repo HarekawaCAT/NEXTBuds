@@ -44,6 +44,7 @@ class MockBridge(QObject):
     """演示用桥：记录界面调用，并在状态变化时回推快照。"""
 
     stateChanged = Signal(str)
+    hotkeyRequested = Signal(str, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -61,6 +62,7 @@ class MockBridge(QObject):
     def setAncMode(self, mode: str) -> bool:
         log.info("setAncMode %s", mode)
         self._snapshot["ancMode"] = mode
+        self.push()
         return True
 
     @Slot(int, result=bool)
@@ -87,6 +89,7 @@ class MockBridge(QObject):
     @Slot(str, str, result=bool)
     def setHotkey(self, key_id: str, combo: str) -> bool:
         log.info("setHotkey %s=%s", key_id, combo)
+        self.hotkeyRequested.emit(key_id, combo)
         return True
 
     @Slot(str, result=bool)
@@ -99,3 +102,7 @@ class MockBridge(QObject):
     def push(self) -> None:
         """把当前快照推给界面（真实实现里由设备事件触发）。"""
         self.stateChanged.emit(json.dumps(self._snapshot, ensure_ascii=False))
+
+    def notify(self, text: str) -> None:
+        """让界面弹一条 toast。"""
+        self.stateChanged.emit(json.dumps({"toast": text}, ensure_ascii=False))

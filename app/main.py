@@ -39,6 +39,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QVBoxLayout, QWidget
 
 from bridge import MockBridge
+from hotkeys import HotkeyManager
 
 ROOT = Path(__file__).resolve().parent.parent
 UI_FILE = ROOT / "design" / "mockup.html"
@@ -46,6 +47,17 @@ UI_FILE = ROOT / "design" / "mockup.html"
 PANEL_WIDTH = 372
 PANEL_FALLBACK_HEIGHT = 520
 SETTINGS_SIZE = (780, 600)
+
+DEFAULT_HOTKEYS = {
+    "panel": "Ctrl+Alt+H",
+    "connect": "Ctrl+Alt+B",
+    "cycle": "Ctrl+Alt+A",
+    "anc": "Ctrl+Alt+1",
+    "off": "Ctrl+Alt+2",
+    "awareness": "Ctrl+Alt+3",
+}
+
+ANC_ORDER = ["anc", "off", "awareness"]
 
 log = logging.getLogger("nextbuds")
 
@@ -227,6 +239,43 @@ class TrayApp:
 
         self.tray.activated.connect(self._on_tray_activated)
 
+        self.hotkeys = HotkeyManager(
+            app,
+            {
+                "panel": self.toggle_panel,
+                "connect": self._hotkey_connect,
+                "cycle": self._hotkey_cycle,
+                "anc": lambda: self._hotkey_anc("anc"),
+                "off": lambda: self._hotkey_anc("off"),
+                "awareness": lambda: self._hotkey_anc("awareness"),
+            },
+        )
+        for name, combo in DEFAULT_HOTKEYS.items():
+            self.hotkeys.register(name, combo)
+        self.bridge.hotkeyRequested.connect(self._on_hotkey_request)
+
+    # ---- 热键动作
+
+    def _hotkey_connect(self) -> None:
+        self.bridge.setConnected("false" if self.bridge._connected else "true")
+
+    def _hotkey_cycle(self) -> None:
+        current = self.bridge._snapshot.get("ancMode", "off")
+        try:
+            nxt = ANC_ORDER[(ANC_ORDER.index(current) + 1) % len(ANC_ORDER)]
+        except ValueError:
+            nxt = ANC_ORDER[0]
+        self.bridge.setAncMode(nxt)
+
+    def _hotkey_anc(self, mode: str) -> None:
+        self.bridge.setAncMode(mode)
+
+    def _on_hotkey_request(self, name: str, combo: str) -> None:
+        if self.hotkeys.register(name, combo):
+            self.bridge.notify(f"热键已更新：{combo}")
+        else:
+            self.bridge.notify(f"注册失败：{combo} 可能已被占用")
+
     @property
     def panel(self) -> PanelWindow:
         if self._panel is None:
@@ -260,6 +309,7 @@ class TrayApp:
             self.panel.popup_near_tray()
 
     def quit(self) -> None:
+        self.hotkeys.unregister_all()
         self.tray.hide()
         self.app.quit()
 
@@ -347,12 +397,67 @@ def run_smoke_tray(app: QApplication) -> int:
     return app.exec()
 
 
+def run_smoke_hotkeys(app: QApplication) -> int:
+    """热键自检：解析、注册、冲突时的返回值。"""
+    from hotkeys import parse_combo
+
+    fired = []
+    manager = HotkeyManager(app, {name: (lambda n=name: fired.append(n)) for name in DEFAULT_HOTKEYS})
+
+    problems = []
+    for name, combo in DEFAULT_HOTKEYS.items():
+        if parse_combo(combo) is None:
+            problems.append(f"parse:{name}")
+        elif not manager.register(name, combo):
+            problems.append(f"register:{name}")
+
+    # 无效组合应被拒绝
+    if parse_combo("H") is not None:
+        problems.append("parse accepted keyless combo")
+    if parse_combo("Ctrl+Alt") is not None:
+        problems.append("parse accepted modifier-only combo")
+
+    registered = manager.combos
+    log.info("已注册热键：%s", ", ".join(f"{k}={v}" for k, v in registered.items()) or "（无）")
+
+    manager.unregister_all()
+    if manager.combos:
+        problems.append("unregister failed")
+
+    _finish("hotkeys", not problems, "problems=" + (",".join(problems) if problems else "none"))
+    return 0
+
+
+
+def run_smoke_hotkey_fire(app: QApplication) -> int:
+    """端到端：注册热键 → 用 keybd_event 真实按下 → 检查回调是否触发。"""
+    from hotkeys import send_combo
+
+    fired: list[str] = []
+    manager = HotkeyManager(app, {"anc": lambda: fired.append("anc")})
+    if not manager.register("anc", "Ctrl+Alt+1"):
+        _finish("hotkey-fire", False, "register failed")
+
+    def press() -> None:
+        if not send_combo("Ctrl+Alt+1"):
+            _finish("hotkey-fire", False, "send failed")
+
+    def check() -> None:
+        manager.unregister_all()
+        _finish("hotkey-fire", bool(fired), f"fired={fired}")
+
+    QTimer.singleShot(400, press)
+    QTimer.singleShot(1800, check)
+    return app.exec()
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--panel", action="store_true", help="启动即打开面板")
     parser.add_argument("--settings", action="store_true", help="启动即打开设置")
     parser.add_argument("--smoke", action="store_true", help="无界面页面自检")
     parser.add_argument("--smoke-tray", action="store_true", help="托盘自检")
+    parser.add_argument("--smoke-hotkeys", action="store_true", help="热键自检")
+    parser.add_argument("--smoke-hotkey-fire", action="store_true", help="热键触发自检")
     parser.add_argument("--page", choices=["panel", "settings"], default="settings")
     args = parser.parse_args()
 
@@ -371,6 +476,10 @@ def main() -> int:
         return run_smoke(app, args.page)
     if args.smoke_tray:
         return run_smoke_tray(app)
+    if args.smoke_hotkeys:
+        return run_smoke_hotkeys(app)
+    if args.smoke_hotkey_fire:
+        return run_smoke_hotkey_fire(app)
 
     tray = TrayApp(app, MockBridge())
     if args.panel:

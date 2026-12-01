@@ -3423,6 +3423,7 @@
         return;
       }
       if (!data) return;
+      if (data.toast) { showToast(String(data.toast)); return; }
       if (data.stateKey && STATES[data.stateKey]) applyState(data.stateKey);
       if (data.ancMode && ['off', 'anc', 'awareness'].includes(data.ancMode)) {
         ancMode = data.ancMode;

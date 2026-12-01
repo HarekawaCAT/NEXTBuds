@@ -55,7 +55,7 @@ $env:QT_QPA_PLATFORM="offscreen"
 | 桥的界面侧回退（无宿主仍可演示） | ✅ |
 | 独立面板窗口 / 设置窗口 | ✅ app-mode 已拆分 |
 | 托盘图标 + 菜单 | ✅ 左键开关面板，右键菜单（设置/退出） |
-| 面板失焦收起 / 贴任务栏定位 | ✅ |`n| 全局热键（RegisterHotKey） | ⬜ |
+| 面板失焦收起 / 贴任务栏定位 | ✅ |`n| 全局热键（RegisterHotKey） | ✅ 6 个动作、可改键、占用提示 |
 | 接入 OpenFreebuds 核心 | ⬜ |
 
 ## 文件
@@ -65,6 +65,7 @@ $env:QT_QPA_PLATFORM="offscreen"
 | `main.py` | 入口：QApplication、WebEngine 视图、QWebChannel、注入 qwebchannel.js |
 | `bridge.py` | `MockBridge`：演示数据 + 记录界面调用；接真机时换 `OfbBridge` |
 | `requirements.txt` | PySide6 |
+| `hotkeys.py` | Win32 全局热键（RegisterHotKey + nativeEventFilter） |
 
 ## 接 OpenFreebuds 的计划
 
@@ -74,3 +75,21 @@ $env:QT_QPA_PLATFORM="offscreen"
 4. 设备事件 → `stateChanged.emit(json)` 推送快照
 
 > GPL-3.0：整合后的项目仍以 GPL-3.0 发布，保留上游版权声明（见根目录 `LICENSE` / `CREDITS.md`）。
+
+## 自检一览
+
+```powershell
+# 页面（需要 offscreen，输出重定向到文件更稳）
+$env:QT_QPA_PLATFORM="offscreen"
+.\venv\Scripts\python.exe app\main.py --smoke --page panel  *> panel.log
+.\venv\Scripts\python.exe app\main.py --smoke --page settings *> settings.log
+
+# 托盘（会短暂出现图标）
+.\.venv\Scripts\python.exe app\main.py --smoke-tray
+
+# 热键：解析 + 注册 + 冲突判断
+.\.venv\Scripts\python.exe app\main.py --smoke-hotkeys
+
+# 热键端到端：真实按下 Ctrl+Alt+1，验证回调被触发
+.\.venv\Scripts\python.exe app\main.py --smoke-hotkey-fire
+```
