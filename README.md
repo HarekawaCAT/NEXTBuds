@@ -32,7 +32,7 @@ HUAWEI FreeBuds 的 Windows 桌面客户端：托盘常驻、全局热键、电�
 ### 开发
 
 ```bash
-git clone https://github.com/HarekawaCAT/NextBuds.git
+git clone https://github.com/HarekawaCAT/NEXTBuds.git
 cd NextBuds
 ```
 
