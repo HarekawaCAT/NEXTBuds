@@ -1632,7 +1632,58 @@
     .flyout { right: 12px; left: 12px; width: auto; }
     .window { width: calc(100vw - 32px); height: calc(100vh - 130px); grid-template-columns: 148px 1fr; }
   }
-</style>
+
+  /* ============ app 模式（作为真实桌面程序的界面） ============ */
+  body.app-mode {
+    display: block;
+    height: auto;
+    background: transparent;
+    overflow: hidden;
+  }
+
+  body.app-mode .wallpaper,
+  body.app-mode .toolbar,
+  body.app-mode .spec,
+  body.app-mode .taskbar { display: none !important; }
+
+  body.app-mode .desktop {
+    width: 100vw;
+    height: 100vh;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+    transform: none !important;
+  }
+
+  /* 托盘面板模式：只显示面板本身 */
+  body.app-mode.panel-mode .desktop { width: max-content; height: max-content; }
+  body.app-mode.panel-mode .scrim,
+  body.app-mode.panel-mode .window { display: none !important; }
+
+  body.app-mode.panel-mode .flyout {
+    position: static;
+    margin: 0;
+    width: 356px;
+    border-radius: 12px;
+    box-shadow: none;
+  }
+
+  /* 设置窗口模式：只显示设置窗 */
+  body.app-mode.settings-mode .flyout { display: none !important; }
+  body.app-mode.settings-mode .scrim { display: none !important; }
+
+  body.app-mode.settings-mode .window {
+    display: flex;
+    position: static;
+    transform: none;
+    margin: 0;
+    width: 780px;
+    height: 600px;
+    border-radius: 8px;
+    box-shadow: none;
+  }
+  body.app-mode.settings-mode .win-titlebar { display: none; }
+  body.app-mode.settings-mode .window { border-radius: 0; border: 0; }</style>
 </head>
 <body>
 <div class="desktop" id="desktop">
@@ -2338,6 +2389,7 @@
 
   // 模拟 2560x1600 @150% 的逻辑桌面，等比缩放到当前窗口
   function fitStage() {
+    if (document.body.classList.contains('app-mode')) return;
     const pad = 32;
     const scale = Math.min(
       (window.innerWidth - pad) / 1707,
@@ -3382,6 +3434,15 @@
 
   // ---- init
   const params = new URLSearchParams(location.search);
+
+  // app 模式：由桌面外壳加载，只渲染面板或设置窗，不显示设计舞台
+  if (params.get('app')) {
+    document.body.classList.add('app-mode');
+    if (params.get('panel')) document.body.classList.add('panel-mode');
+    if (params.get('settings')) document.body.classList.add('settings-mode');
+    root.classList.add('no-anim');
+  }
+
   const themeParam = params.get('theme');
   if (themeParam === 'dark' || themeParam === 'light') themeMode = themeParam;
 

@@ -11,6 +11,18 @@ python -m venv .venv
 .\.venv\Scripts\python.exe app\main.py
 ```
 
+打开面板（无边框、透明背景，高度按内容自适应）：
+
+```powershell
+.\.venv\Scripts\python.exe app\main.py --panel
+```
+
+两个一起打开：
+
+```powershell
+.\.venv\Scripts\python.exe app\main.py --both
+```
+
 打开设置窗口：
 
 ```powershell
@@ -34,7 +46,7 @@ $env:QT_QPA_PLATFORM="offscreen"
 | WebEngine 渲染设计稿 | ✅ |
 | QWebChannel 桥（MockBridge） | ✅ 已验证 |
 | 桥的界面侧回退（无宿主仍可演示） | ✅ |
-| 独立面板窗口 / 设置窗口 | ⬜ 待做（现在加载的是设计舞台） |
+| 独立面板窗口 / 设置窗口 | ✅ app-mode 已拆分 |
 | 托盘图标 + 菜单 | ⬜ |
 | 全局热键（RegisterHotKey） | ⬜ |
 | 接入 OpenFreebuds 核心 | ⬜ |
