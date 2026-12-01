@@ -69,13 +69,12 @@ $env:QT_QPA_PLATFORM="offscreen"
 
 > GPL-3.0：整合后仍以 GPL-3.0 发布，保留上游版权声明（见根目录 `LICENSE` / `CREDITS.md`）。
 
-## 蓝牙连接 / 断开
+## 蓝牙设备查询
 
-不依赖 Bluetooth Command Line Tools，直接用 `bthprops.cpl` 的
-`BluetoothSetServiceState` 开关 HFP(0x111e) 与 A2DP Sink(0x110b)：
+连接 / 断开交给用户手动完成：界面按钮直接打开系统蓝牙设置。
+代码只做状态查询（`bthprops.cpl`），不尝试改连接状态。
 
 ```powershell
 .\.venv\Scripts\python.exe app\main.py --smoke-bt
-.\.venv\Scripts\python.exe app\main.py --bt-connect 30:66:D0:77:9C:37
-.\.venv\Scripts\python.exe app\main.py --bt-disconnect 30:66:D0:77:9C:37
+.\.venv\Scripts\python.exe app\main.py --open-bt
 ```

@@ -449,8 +449,7 @@ def main() -> int:
     parser.add_argument("--smoke-hotkeys", action="store_true", help="热键自检")
     parser.add_argument("--smoke-hotkey-fire", action="store_true", help="热键触发自检")
     parser.add_argument("--smoke-bt", action="store_true", help="蓝牙模块自检")
-    parser.add_argument("--bt-connect", metavar="ADDR", help="按地址连接")
-    parser.add_argument("--bt-disconnect", metavar="ADDR", help="按地址断开")
+    parser.add_argument("--open-bt", action="store_true", help="打开系统蓝牙设置")
     parser.add_argument("--page", choices=["panel", "settings"], default="settings")
     args = parser.parse_args()
 
@@ -475,12 +474,10 @@ def main() -> int:
         return run_smoke_hotkey_fire(app)
     if args.smoke_bt:
         return run_smoke_bt(app)
-    if args.bt_connect or args.bt_disconnect:
-        from bt_win32 import connect, disconnect
+    if args.open_bt:
+        from bt_win32 import open_bluetooth_settings
 
-        if args.bt_connect:
-            return 0 if connect(args.bt_connect) else 1
-        return 0 if disconnect(args.bt_disconnect) else 1
+        return 0 if open_bluetooth_settings() else 1
 
     tray = TrayApp(app)
     if args.panel:
