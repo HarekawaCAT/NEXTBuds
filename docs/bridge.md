@@ -1,43 +1,40 @@
 # 界面桥接协议 / UI bridge contract
 
-界面（`design/mockup.html`）与宿主（PySide6 + QWebEngine）之间只通过一个对象通信：
-`pyBridge`，由宿主用 `QWebChannel` 注入到页面里的 `channel.objects.pyBridge`。
+界面（`design/mockup.html`）与宿主（PySide6 + QWebEngine）之间不使用 `QWebChannel`
+（本机 Qt 6.12 的 `Qt6WebChannel.dll` 在 JS 调 Python 时必崩），改为：
 
-没有宿主时（浏览器直接打开），`NB.host` 为 `null`，所有调用静默失败，
-界面自动回落到演示数据，行为与之前完全一致。
+| 方向 | 机制 |
+|---|---|
+| 界面 → 宿主 | JS 把调用压进 `window.__nbQueue`，宿主每 **120ms** 用 `runJavaScript` 取走 |
+| 宿主 → 界面 | 宿主用 `runJavaScript("NEXTBuds.applySnapshot(<json>)")` 主动推送 |
 
----
+浏览器直接打开时 `NEXTBuds.host` 为 `false`，`call()` 直接返回 `false`，界面走演示数据。
 
-## 一、宿主 → 界面（界面调用宿主的方法）
+## 一、界面侧 API
 
-所有方法都是同步调用，返回 `bool` 表示是否被宿主接受（仅作为提示，界面不强依赖）。
+```js
+window.NEXTBuds.host                // 是否已连接宿主
+window.NEXTBuds.init()              // 宿主加载完成后调用，置 host = true
+window.NEXTBuds.call(method, ...args)   // 入队，返回 true 表示已提交
+window.NEXTBuds.applySnapshot(json)     // 宿主推送状态
+```
+
+队列项格式：`{ "m": "方法名", "a": ["参数1", "参数2"] }`，参数统一为字符串。
+
+## 二、宿主方法
 
 | 方法 | 参数 | 说明 |
 |---|---|---|
-| `getSnapshot()` | — | 返回 JSON 字符串，见「三、快照结构」。页面加载后立即调用一次 |
-| `setAncMode(mode)` | `"off" \| "anc" \| "awareness"` | 切换降噪模式 |
-| `setAncLevel(level)` | `0 \| 1 \| 2 \| 3` | 华为档位：智能 3 / 轻度 1 / 均衡 0 / 深度 2 |
-| `setProperty(key, value)` | 字符串 | 通用属性写入，`value` 为字符串 `"true"`/`"false"` 或数值；键名见「四、属性键」 |
-| `setConnected(value)` | `"true"` \| `"false"` | 连接 / 断开当前设备 |
-| `setHotkey(id, combo)` | `id`：`panel`/`connect`/`cycle`/`anc`/`off`/`awareness`；`combo`：`"Ctrl+Alt+H"` | 注册/更新全局热键 |
-| `setTheme(mode)` | `"light"` \| `"dark"` \| `"auto"` | 主题偏好 |
+| `getSnapshot` | — | 请求全量快照，宿主立即 `push()` |
+| `setAncMode` | `off` / `anc` / `awareness` | 切换降噪模式 |
+| `setAncLevel` | `0` / `1` / `2` / `3` | 华为档位：智能 3、轻度 1、均衡 0、深度 2 |
+| `setProperty` | `key`, `value` | 通用属性写入 |
+| `setConnected` | `"true"` / `"false"` | 连接 / 断开 |
+| `setHotkey` | `id`, `"Ctrl+Alt+H"` | 注册全局热键 |
+| `setTheme` | `light` / `dark` / `auto` | 主题偏好 |
 
-## 二、界面 → 宿主（宿主推送的信号与回调）
-
-宿主侧通过 `QWebChannel` 暴露一个信号：
-
-```python
-class Bridge(QObject):
-    stateChanged = Signal(str)   # JSON 字符串
-```
-
-- 设备状态变化（连接/断开、电量更新、降噪模式被耳机按键改变等）时发出
-- 界面收到后调用 `NB.applySnapshot(json)`：
-  - `stateKey` 命中演示状态时切换整页展示
-  - `ancMode` 命中时更新降噪控件
-
-> 真实设备数据接入后，`applySnapshot` 会扩展为按字段增量渲染；
-> 目前保留这条通路，保证宿主一接上就能看到效果。
+属性键：全局 `trayHidden`、`showBattery`、`speakNotify`、`audioChange`、`showPopup`、
+`autostart`、`debugLog`；单设备用 `<设备键>.<属性>`，如 `connected.ear`、`beatspro.ear`。
 
 ## 三、快照结构
 
@@ -46,7 +43,6 @@ class Bridge(QObject):
   "stateKey": "connected",
   "ancMode": "anc",
   "device": {
-    "key": "connected",
     "name": "HUAWEI FreeBuds Pro 2",
     "connected": true,
     "battery": [
@@ -54,71 +50,27 @@ class Bridge(QObject):
       { "label": "右耳", "value": 98 },
       { "label": "充电盒", "value": 64 }
     ],
-    "capabilities": {
-      "anc": true,
-      "awareness": true,
-      "levels": true,
-      "voice": true,
-      "ear": true
-    }
+    "capabilities": { "anc": true, "awareness": true, "levels": true, "voice": true, "ear": true }
   }
 }
 ```
 
-字段说明：
+- `stateKey` 命中演示状态时切换整页展示
+- `ancMode` 命中时更新降噪控件
+- `toast` 字段（单独下发）让界面弹提示，不改变其他状态
+- `capabilities` 决定控件显隐：无 `anc` 则降噪禁用、无 `levels` 隐藏档位、
+  无 `voice` 隐藏透传人声、无 `ear` 隐藏入耳检测
 
-| 字段 | 类型 | 说明 |
-|---|---|---|
-| `stateKey` | string | 演示状态键：`connected` / `charging` / `disconnected` / `noanc` / `beatspro` / `solo3` / `ancbasic` |
-| `ancMode` | string | 当前降噪模式 |
-| `device.battery` | array | `label` 可省略（单电池设备只给一项） |
-| `device.capabilities` | object | 决定界面显示哪些控件：`anc` 无则降噪禁用、`levels` 无则隐藏档位、`voice` 无则隐藏透传人声、`ear` 无则隐藏入耳检测 |
+## 四、错误处理
 
-> 过渡期 `stateKey` 仍然驱动整页演示状态；正式接入时用 `device` 字段覆盖渲染，
-> 两者可以共存（先认 `device`，缺字段再退回 `stateKey`）。
+- 宿主方法抛异常只记录日志，不影响界面
+- 未知方法记录 warning 后丢弃
+- 队列取空返回 `[]`，轮询不产生副作用
 
-## 四、属性键
-
-`setProperty` 收到的键名有两种形式：
-
-**全局设置**
-
-| 键 | 值 | 对应界面 |
-|---|---|---|
-| `trayHidden` | `"true"` / `"false"` | 隐藏托盘图标 |
-| `showBattery` | 同上 | 显示剩余电量 |
-| `speakNotify` | 同上 | 朗读通知 |
-| `audioChange` | 同上 | 显示声音输出的变化 |
-| `showPopup` | 同上 | 显示弹窗 |
-| `autostart` | 同上 | 开机自动启动 |
-| `debugLog` | 同上 | 调试日志 |
-
-**单设备属性**：`<设备键>.<属性>`
-
-| 键 | 说明 |
-|---|---|
-| `connected.notify` | 电量通知 |
-| `connected.ear` | 入耳检测 |
-| `connected.autopause` | 自动暂停 |
-| `connected.voice` | 透传人声 |
-| `beatspro.ear` | 同上（Beats 卡片的字段结构一致） |
-
-设备键：`connected`（FreeBuds Pro 2）/ `beatspro`（Beats Solo Pro）/ `solo3`（Solo³）/ `noanc`（FreeClip 2）。
-
-## 五、错误处理约定
-
-- 宿主任何方法抛异常，界面只记录到控制台，不改动 UI 状态
-- 宿主返回 `false` 时界面仍按本地逻辑继续（保证演示可用）
-- 宿主没实现某个方法时，`NB.call()` 返回 `false`，界面走演示分支
-
-## 六、调试
-
-浏览器控制台里可直接访问：
+## 五、调试
 
 ```js
-window.NEXTBuds.available      // 是否有宿主
-window.NEXTBuds.host           // 宿主对象（QWebChannel）
-window.NEXTBuds.applySnapshot({ stateKey: 'charging', ancMode: 'off' })  // 手动灌数据
+window.NEXTBuds.host                      // 是否已连宿主
+window.NEXTBuds.call('setAncMode', 'off') // 手动触发
+window.__nbQueue                          // 待发送队列
 ```
-
-在真实宿主里，可用 Python 侧 `bridge.stateChanged.emit(json.dumps(payload))` 主动推送。

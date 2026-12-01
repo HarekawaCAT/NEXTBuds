@@ -29,3 +29,4 @@ design/_*.png
 
 _smoke*.log
 
+.venv*/

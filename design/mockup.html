@@ -80,7 +80,6 @@
     justify-content: center;
   }
 
-  /* 2560 x 1600 @ 150% -> 1707 x 1067 logical px */
   .desktop {
     position: relative;
     width: 1707px;
@@ -324,7 +323,7 @@
     margin-bottom: 10px;
   }
 
-  /* battery rings */  /* 多设备切换 */
+  /* battery rings */
   .dev-switch {
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -671,7 +670,6 @@
     color: var(--text-2);
   }
 
-  /* 人像剪影图标：颜色跟随当前 color，选中时自动变强调色 */
   .anc-ico { display: block; }
   .anc-ico .ico-head-fill,
   .anc-ico .ico-body-fill,
@@ -974,7 +972,6 @@
     grid-template-columns: 176px 1fr;
   }
 
-  /* settings: device master-detail */
   .dev-split {
     display: grid;
     grid-template-columns: 196px 1fr;
@@ -1114,7 +1111,6 @@
   .switch[aria-checked="true"]::after { transform: translateX(18px); }
   .switch[disabled] { opacity: .4; cursor: not-allowed; }
 
-  /* 开关统一带「开 / 关」文字，位置固定在开关左侧 */
   .switch::before {
     content: "关";
     position: absolute;
@@ -1562,7 +1558,6 @@
 
   .ctx[hidden] { display: none; }
 
-  /* 截图/演示用：关闭所有动画，避免合成未完成时被截到半透明 */
   .no-anim *,
   .no-anim *::before,
   .no-anim *::after {
@@ -1633,7 +1628,7 @@
     .window { width: calc(100vw - 32px); height: calc(100vh - 130px); grid-template-columns: 148px 1fr; }
   }
 
-  /* ============ app 模式（作为真实桌面程序的界面） ============ */
+  /* app 模式 */
   body.app-mode {
     display: block;
     height: auto;
@@ -1655,7 +1650,6 @@
     transform: none !important;
   }
 
-  /* 托盘面板模式：只显示面板本身 */
   body.app-mode.panel-mode .desktop { width: max-content; height: max-content; }
   body.app-mode.panel-mode .scrim,
   body.app-mode.panel-mode .window { display: none !important; }
@@ -1668,7 +1662,6 @@
     box-shadow: none;
   }
 
-  /* 设置窗口模式：只显示设置窗 */
   body.app-mode.settings-mode .flyout { display: none !important; }
   body.app-mode.settings-mode .scrim { display: none !important; }
 
@@ -2387,7 +2380,6 @@
   const trayBtn = document.getElementById('trayBtn');
   const desktop = document.getElementById('desktop');
 
-  // 模拟 2560x1600 @150% 的逻辑桌面，等比缩放到当前窗口
   function fitStage() {
     if (document.body.classList.contains('app-mode')) return;
     const pad = 32;
@@ -2511,7 +2503,6 @@
     renderBattery(s.battery || []);
     updateTrayBattery();
 
-    // anc card: only in connected/charging when supported
     document.querySelectorAll('[data-state-btn]').forEach((btn) => {
       btn.setAttribute('aria-pressed', String(btn.dataset.stateBtn === key));
     });
@@ -2552,7 +2543,6 @@
     const label = document.getElementById('ancLabel');
     if (label) label.textContent = { off: '关闭', anc: '降噪', awareness: '透传' }[ancMode];
 
-    // 能力来自当前设备：没有档位/人声就不显示对应控件
     const levels = document.getElementById('levels');
     const voiceRow = document.getElementById('voiceRow');
     if (levels) levels.style.display = ancMode === 'anc' && state.levels ? 'flex' : 'none';
@@ -2620,7 +2610,7 @@
     trayBtn.setAttribute('aria-expanded', String(open));
   });
 
-  // ---- tray context menu（右键：设置 / 退出）
+  // ---- tray context menu
   const ctxMenu = document.getElementById('ctxMenu');
 
   function openCtx() { ctxMenu.hidden = false; }
@@ -3372,49 +3362,15 @@
   });
 
   // ---- 宿主桥接层
-  // 宿主（PySide6 + QWebEngine + QWebChannel）存在时通过 window.pyBridge 收发数据；
-  // 浏览器直接打开时没有宿主，所有调用静默失败，界面继续用演示数据运行。
   const NB = {
-    host: null,
-    get available() { return !!NB.host; },
-
-    async init() {
-      if (typeof QWebChannel !== 'function' || !window.qt || !qt.webChannelTransport) return;
-      await new Promise((resolve) => {
-        try {
-          new QWebChannel(qt.webChannelTransport, (channel) => {
-            NB.host = (channel.objects && channel.objects.pyBridge) || null;
-            resolve();
-          });
-        } catch (err) {
-          resolve();
-        }
-      });
-      if (!NB.host) return;
-
-      if (NB.host.stateChanged && NB.host.stateChanged.connect) {
-        NB.host.stateChanged.connect((payload) => NB.applySnapshot(payload));
-      }
-      try {
-        const snapshot = await NB.host.getSnapshot();
-        if (snapshot) NB.applySnapshot(snapshot);
-      } catch (err) {
-        /* 宿主未实现时忽略 */
-      }
-    },
-
-    // 调用宿主方法；宿主缺失或方法不存在时返回 false，调用方据此回落到本地演示逻辑
+    host: false,
+    queue: [],
+    init() { NB.host = true; },
     call(method, ...args) {
-      if (!NB.host || typeof NB.host[method] !== 'function') return false;
-      try {
-        NB.host[method](...args);
-        return true;
-      } catch (err) {
-        return false;
-      }
+      if (!NB.host) return false;
+      NB.queue.push({ m: method, a: args.map((v) => String(v)) });
+      return true;
     },
-
-    // 宿主推送的设备快照 → 复用现有渲染
     applySnapshot(payload) {
       let data = payload;
       try {
@@ -3432,11 +3388,12 @@
     }
   };
   window.NEXTBuds = NB;
+  window.__nbQueue = NB.queue;
 
   // ---- init
   const params = new URLSearchParams(location.search);
 
-  // app 模式：由桌面外壳加载，只渲染面板或设置窗，不显示设计舞台
+  // app 模式
   if (params.get('app')) {
     document.body.classList.add('app-mode');
     if (params.get('panel')) document.body.classList.add('panel-mode');
@@ -3484,7 +3441,6 @@
     updateTrayBattery();
   }
 
-  NB.init();
 </script>
 </body>
 </html>

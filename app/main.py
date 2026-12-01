@@ -1,17 +1,4 @@
-"""NEXTBuds 桌面外壳。
-
-- 托盘：左键开/关面板，右键菜单（设置、退出）
-- 面板：无边框置顶窗口，失焦自动收起，位置贴任务栏右下角
-- 设置窗口：普通窗口
-- 界面侧通过 QWebChannel 连到 bridge.py 的对象
-
-用法：
-    python app/main.py                 # 常驻托盘
-    python app/main.py --settings      # 启动即打开设置
-    python app/main.py --panel         # 启动即打开面板
-    python app/main.py --smoke --page panel|settings   # 无界面自检
-    python app/main.py --smoke-tray    # 托盘自检（会短暂出现图标）
-"""
+"""NEXTBuds 桌面外壳。"""
 
 from __future__ import annotations
 
@@ -22,19 +9,8 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QFile, QIODevice, QRectF, QTimer, QUrl, Qt
-from PySide6.QtGui import (
-    QAction,
-    QColor,
-    QCursor,
-    QGuiApplication,
-    QIcon,
-    QPainter,
-    QPen,
-    QPixmap,
-)
-from PySide6.QtWebChannel import QWebChannel
-from PySide6.QtWebEngineCore import QWebEngineScript
+from PySide6.QtCore import QEvent, QRectF, QTimer, QUrl, Qt
+from PySide6.QtGui import QAction, QColor, QCursor, QGuiApplication, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QVBoxLayout, QWidget
 
@@ -47,6 +23,7 @@ UI_FILE = ROOT / "design" / "mockup.html"
 PANEL_WIDTH = 372
 PANEL_FALLBACK_HEIGHT = 520
 SETTINGS_SIZE = (780, 600)
+POLL_MS = 120
 
 DEFAULT_HOTKEYS = {
     "panel": "Ctrl+Alt+H",
@@ -61,47 +38,52 @@ ANC_ORDER = ["anc", "off", "awareness"]
 
 log = logging.getLogger("nextbuds")
 
-_qwebchannel_source: str | None = None
-
-
-def qwebchannel_source() -> str:
-    """读取 Qt 内置的 qwebchannel.js（编译在 qrc 里）。"""
-    global _qwebchannel_source
-    if _qwebchannel_source is None:
-        _qwebchannel_source = ""
-        res = QFile(":/qtwebchannel/qwebchannel.js")
-        if res.open(QIODevice.ReadOnly):
-            _qwebchannel_source = bytes(res.readAll()).decode("utf-8")
-            res.close()
-    return _qwebchannel_source
-
-
-def make_view(bridge: MockBridge) -> QWebEngineView:
-    view = QWebEngineView()
-    channel = QWebChannel()
-    channel.registerObject("pyBridge", bridge)
-    view.page().setWebChannel(channel)
-    view._channel = channel  # 防止被 GC
-
-    script = QWebEngineScript()
-    script.setName("qwebchannel.js")
-    script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
-    script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
-    script.setRunsOnSubFrames(False)
-    source = qwebchannel_source()
-    if source:
-        script.setSourceCode(source)
-    else:
-        script.setSourceUrl(QUrl("qrc:///qtwebchannel/qwebchannel.js"))
-    view.page().scripts().insert(script)
-    return view
-
 
 def page_url(*, panel: bool) -> QUrl:
     url = QUrl.fromLocalFile(str(UI_FILE))
     params = ["static=1", "app=1", "panel=1" if panel else "settings=1"]
     url.setQuery("&".join(params))
     return url
+
+
+class BridgeView(QWebEngineView):
+    def __init__(self, bridge: MockBridge, parent=None):
+        super().__init__(parent)
+        self.bridge = bridge
+        bridge.on_send = self.send_to_page
+
+        self.loadFinished.connect(self._on_load)
+        self._poll = QTimer(self)
+        self._poll.setInterval(POLL_MS)
+        self._poll.timeout.connect(self._drain)
+
+    def send_to_page(self, text: str) -> None:
+        self.page().runJavaScript(
+            f"window.NEXTBuds && window.NEXTBuds.applySnapshot({json.dumps(text)})"
+        )
+
+    def _on_load(self, ok: bool) -> None:
+        if not ok:
+            return
+        self.page().runJavaScript("window.NEXTBuds && window.NEXTBuds.init()")
+        self.bridge.push()
+        self._poll.start()
+
+    def _drain(self) -> None:
+        self.page().runJavaScript(
+            "JSON.stringify((window.__nbQueue || []).splice(0))", 0, self._dispatch
+        )
+
+    def _dispatch(self, payload) -> None:
+        try:
+            calls = json.loads(payload) if payload else []
+        except (TypeError, ValueError):
+            return
+        for call in calls:
+            try:
+                self.bridge.handle(call.get("m", ""), call.get("a") or [])
+            except Exception:
+                log.exception("处理界面调用失败：%s", call)
 
 
 def system_is_light() -> bool:
@@ -120,7 +102,7 @@ def system_is_light() -> bool:
 
 
 def make_tray_icon() -> QIcon:
-    """程序化绘制耳机图标（任务栏大小），随系统明暗取黑/白。"""
+    """绘制托盘图标。"""
     icon = QIcon()
     for size in (16, 20, 24, 32, 48, 64):
         pm = QPixmap(size, size)
@@ -151,17 +133,18 @@ def make_tray_icon() -> QIcon:
 
 
 class PanelWindow(QWidget):
-    """托盘面板：无边框、置顶、透明背景、失焦收起。"""
+    """托盘面板窗口。"""
 
     def __init__(self, bridge: MockBridge):
         super().__init__(None, Qt.FramelessWindowHint | Qt.Tool | Qt.WindowStaysOnTopHint)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
-        self.view = make_view(bridge)
+        self.view = BridgeView(bridge, self)
         self.view.page().setBackgroundColor(QColor(0, 0, 0, 0))
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.view)
         self.resize(PANEL_WIDTH, PANEL_FALLBACK_HEIGHT)
+
         self.view.loadFinished.connect(self._on_load)
         self.view.load(page_url(panel=True))
 
@@ -182,7 +165,6 @@ class PanelWindow(QWidget):
         if h > 0:
             self.resize(PANEL_WIDTH, h)
 
-    # 点击别处自动收起
     def event(self, e) -> bool:
         if e.type() == QEvent.WindowDeactivate and self.isVisible():
             self.hide()
@@ -192,9 +174,7 @@ class PanelWindow(QWidget):
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
         area = screen.availableGeometry()
         size = self.size()
-        x = area.right() - size.width() - 12
-        y = area.bottom() - size.height() - 12
-        self.move(x, y)
+        self.move(area.right() - size.width() - 12, area.bottom() - size.height() - 12)
         self.show()
         self.raise_()
         self.activateWindow()
@@ -205,7 +185,7 @@ class SettingsWindow(QWidget):
         super().__init__(None, Qt.Window)
         self.setWindowTitle("NEXTBuds")
         self.setWindowIcon(make_tray_icon())
-        self.view = make_view(bridge)
+        self.view = BridgeView(bridge, self)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.view)
@@ -214,11 +194,11 @@ class SettingsWindow(QWidget):
 
 
 class TrayApp:
-    """把托盘、面板、设置窗串起来。"""
+    """托盘、面板与设置窗口的协调器。"""
 
-    def __init__(self, app: QApplication, bridge: MockBridge):
+    def __init__(self, app: QApplication):
         self.app = app
-        self.bridge = bridge
+        self.bridge = MockBridge()
         self._panel: PanelWindow | None = None
         self._settings: SettingsWindow | None = None
 
@@ -252,29 +232,7 @@ class TrayApp:
         )
         for name, combo in DEFAULT_HOTKEYS.items():
             self.hotkeys.register(name, combo)
-        self.bridge.hotkeyRequested.connect(self._on_hotkey_request)
-
-    # ---- 热键动作
-
-    def _hotkey_connect(self) -> None:
-        self.bridge.setConnected("false" if self.bridge._connected else "true")
-
-    def _hotkey_cycle(self) -> None:
-        current = self.bridge._snapshot.get("ancMode", "off")
-        try:
-            nxt = ANC_ORDER[(ANC_ORDER.index(current) + 1) % len(ANC_ORDER)]
-        except ValueError:
-            nxt = ANC_ORDER[0]
-        self.bridge.setAncMode(nxt)
-
-    def _hotkey_anc(self, mode: str) -> None:
-        self.bridge.setAncMode(mode)
-
-    def _on_hotkey_request(self, name: str, combo: str) -> None:
-        if self.hotkeys.register(name, combo):
-            self.bridge.notify(f"热键已更新：{combo}")
-        else:
-            self.bridge.notify(f"注册失败：{combo} 可能已被占用")
+        self.bridge.on_hotkey = self._on_hotkey_request
 
     @property
     def panel(self) -> PanelWindow:
@@ -288,8 +246,25 @@ class TrayApp:
             self._settings = SettingsWindow(self.bridge)
         return self._settings
 
+    def _hotkey_connect(self) -> None:
+        self.bridge._do_setConnected("false" if self.bridge._connected else "true")
+
+    def _hotkey_cycle(self) -> None:
+        current = self.bridge._snapshot.get("ancMode", "off")
+        nxt = ANC_ORDER[(ANC_ORDER.index(current) + 1) % len(ANC_ORDER)] if current in ANC_ORDER else ANC_ORDER[0]
+        self.bridge._do_setAncMode(nxt)
+
+    def _hotkey_anc(self, mode: str) -> None:
+        self.bridge._do_setAncMode(mode)
+
+    def _on_hotkey_request(self, name: str, combo: str) -> None:
+        if self.hotkeys.register(name, combo):
+            self.bridge.notify(f"热键已更新：{combo}")
+        else:
+            self.bridge.notify(f"注册失败：{combo} 可能已被占用")
+
     def _on_tray_activated(self, reason) -> None:
-        if reason == QSystemTrayIcon.Trigger:  # 左键
+        if reason == QSystemTrayIcon.Trigger:
             if self.panel.isVisible():
                 self.panel.hide()
             else:
@@ -317,8 +292,8 @@ class TrayApp:
 # ---------------------------------------------------------------- smoke tests
 
 
-def _finish(page: str, ok: bool, detail: str) -> None:
-    log.info("  %-9s %s  %s", page, "PASS" if ok else "FAIL", detail)
+def _finish(name: str, ok: bool, detail: str) -> None:
+    log.info("  %-9s %s  %s", name, "PASS" if ok else "FAIL", detail)
     log.info("冒烟测试结果：%s", "PASS" if ok else "FAIL")
     sys.stdout.flush()
     sys.stderr.flush()
@@ -326,50 +301,56 @@ def _finish(page: str, ok: bool, detail: str) -> None:
 
 
 def run_smoke(app: QApplication, page: str) -> int:
-    """无界面：加载页面并检查 app-mode DOM + 桥。"""
+    """页面自检。"""
     is_panel = page == "panel"
-    probe = (
-        "JSON.stringify({mode: document.body.className,"
-        " flyout: !!document.querySelector('.flyout'),"
-        " win: !!document.querySelector('.window'),"
-        " bridge: !!(window.NEXTBuds && window.NEXTBuds.available)})"
-    )
-    view = make_view(MockBridge())
+    bridge = MockBridge()
+    view = BridgeView(bridge)
     view.resize(400 if is_panel else 800, 560 if is_panel else 620)
-    done = {"v": False}
+    state = {"done": False, "calls": []}
 
     def finish(ok: bool, detail: str) -> None:
-        if done["v"]:
+        if state["done"]:
             return
-        done["v"] = True
+        state["done"] = True
         _finish(page, ok, detail)
 
-    def on_loaded(ok: bool) -> None:
+    def after_probe(value) -> None:
+        if not value:
+            finish(False, "NEXTBuds 未就绪")
+            return
+        view.page().runJavaScript("window.NEXTBuds.call('setAncLevel','2'); true", 0, after_call)
+
+    def after_call(_):
+        def check():
+            got = state["calls"]
+            finish(bool(got), f"calls={got}")
+
+        state["check"] = check
+        QTimer.singleShot(500, check)
+
+    def on_load(ok: bool) -> None:
         if not ok:
             finish(False, "load failed")
             return
+        view.page().runJavaScript("!!(window.NEXTBuds && window.NEXTBuds.host)", 0, after_probe)
 
-        def on_result(value) -> None:
-            try:
-                info = json.loads(value) if value else {}
-            except Exception:
-                info = {}
-            good = bool(info.get("bridge")) and bool(info.get("flyout") or info.get("win"))
-            finish(good, f"mode={info.get('mode', '?')} bridge={info.get('bridge')}")
+    original_handle = bridge.handle
 
-        view.page().runJavaScript(probe, 0, on_result)
+    def spy(method, args):
+        state["calls"].append(method)
+        return original_handle(method, args)
 
-    view.loadFinished.connect(on_loaded)
+    bridge.handle = spy
+    view.loadFinished.connect(on_load)
     view.load(page_url(panel=is_panel))
     QTimer.singleShot(60000, lambda: finish(False, "timeout"))
     return app.exec()
 
 
 def run_smoke_tray(app: QApplication) -> int:
-    """托盘自检：构造托盘与面板，确认能创建、能弹出、能收起。"""
+    """托盘自检。"""
     log.info("系统托盘可用：%s", QSystemTrayIcon.isSystemTrayAvailable())
-
-    tray = TrayApp(app, MockBridge())
+    tray = TrayApp(app)
     problems = []
 
     if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -382,23 +363,20 @@ def run_smoke_tray(app: QApplication) -> int:
     tray.panel.show()
     if not tray.panel.isVisible():
         problems.append("panel did not show")
-
     tray.panel.hide()
     if tray.panel.isVisible():
         problems.append("panel did not hide")
 
-    log.info("托盘图标：%s，面板尺寸：%sx%s", "ok" if not icon.isNull() else "null",
-             tray.panel.width(), tray.panel.height())
+    log.info("托盘图标：%s，面板尺寸：%sx%s",
+             "ok" if not icon.isNull() else "null", tray.panel.width(), tray.panel.height())
 
-    def done() -> None:
-        _finish("tray", not problems, "problems=" + (",".join(problems) if problems else "none"))
-
-    QTimer.singleShot(1500, done)
+    QTimer.singleShot(1500, lambda: _finish(
+        "tray", not problems, "problems=" + (",".join(problems) if problems else "none")))
     return app.exec()
 
 
 def run_smoke_hotkeys(app: QApplication) -> int:
-    """热键自检：解析、注册、冲突时的返回值。"""
+    """热键解析与注册自检。"""
     from hotkeys import parse_combo
 
     fired = []
@@ -411,15 +389,12 @@ def run_smoke_hotkeys(app: QApplication) -> int:
         elif not manager.register(name, combo):
             problems.append(f"register:{name}")
 
-    # 无效组合应被拒绝
     if parse_combo("H") is not None:
         problems.append("parse accepted keyless combo")
     if parse_combo("Ctrl+Alt") is not None:
         problems.append("parse accepted modifier-only combo")
 
-    registered = manager.combos
-    log.info("已注册热键：%s", ", ".join(f"{k}={v}" for k, v in registered.items()) or "（无）")
-
+    log.info("已注册热键：%s", ", ".join(f"{k}={v}" for k, v in manager.combos.items()) or "（无）")
     manager.unregister_all()
     if manager.combos:
         problems.append("unregister failed")
@@ -428,9 +403,8 @@ def run_smoke_hotkeys(app: QApplication) -> int:
     return 0
 
 
-
 def run_smoke_hotkey_fire(app: QApplication) -> int:
-    """端到端：注册热键 → 用 keybd_event 真实按下 → 检查回调是否触发。"""
+    """热键触发自检。"""
     from hotkeys import send_combo
 
     fired: list[str] = []
@@ -438,17 +412,11 @@ def run_smoke_hotkey_fire(app: QApplication) -> int:
     if not manager.register("anc", "Ctrl+Alt+1"):
         _finish("hotkey-fire", False, "register failed")
 
-    def press() -> None:
-        if not send_combo("Ctrl+Alt+1"):
-            _finish("hotkey-fire", False, "send failed")
-
-    def check() -> None:
-        manager.unregister_all()
-        _finish("hotkey-fire", bool(fired), f"fired={fired}")
-
-    QTimer.singleShot(400, press)
-    QTimer.singleShot(1800, check)
+    QTimer.singleShot(400, lambda: send_combo("Ctrl+Alt+1") or _finish("hotkey-fire", False, "send failed"))
+    QTimer.singleShot(1800, lambda: (_finish("hotkey-fire", bool(fired), f"fired={fired}"),
+                                     manager.unregister_all()))
     return app.exec()
+
 
 def main() -> int:
     parser = argparse.ArgumentParser()
@@ -481,7 +449,7 @@ def main() -> int:
     if args.smoke_hotkey_fire:
         return run_smoke_hotkey_fire(app)
 
-    tray = TrayApp(app, MockBridge())
+    tray = TrayApp(app)
     if args.panel:
         tray.panel.show()
     if args.settings:

@@ -1,21 +1,12 @@
-"""QWebChannel 桥对象：界面 ↔ 宿主。
-
-界面侧调用约定见 docs/bridge.md。
-当前实现是 MockBridge：不连接真实设备，只回放演示数据，
-用于验证「界面能通过桥拿到数据并驱动渲染」。
-
-接 OpenFreebuds 时新增 OfbBridge（同样的槽/信号），main.py 里换一行即可。
-"""
+"""界面调用处理器。"""
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 
-from PySide6.QtCore import QObject, Signal, Slot
-
 log = logging.getLogger("nextbuds.bridge")
-
 
 SNAPSHOT = {
     "stateKey": "connected",
@@ -40,69 +31,55 @@ SNAPSHOT = {
 }
 
 
-class MockBridge(QObject):
-    """演示用桥：记录界面调用，并在状态变化时回推快照。"""
-
-    stateChanged = Signal(str)
-    hotkeyRequested = Signal(str, str)
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._snapshot = json.loads(json.dumps(SNAPSHOT))
+class MockBridge:
+    def __init__(self):
+        self._snapshot = copy.deepcopy(SNAPSHOT)
         self._connected = True
+        self.on_send = None
+        self.on_hotkey = None
 
-    # ---- 宿主 → 界面
+    def handle(self, method: str, args: list[str]) -> None:
+        handler = getattr(self, f"_do_{method}", None)
+        if handler is None:
+            log.warning("未知方法：%s", method)
+            return
+        handler(*args)
 
-    @Slot(result=str)
-    def getSnapshot(self) -> str:
-        log.info("getSnapshot")
-        return json.dumps(self._snapshot, ensure_ascii=False)
+    def _do_getSnapshot(self, *_):
+        self.push()
 
-    @Slot(str, result=bool)
-    def setAncMode(self, mode: str) -> bool:
+    def _do_setAncMode(self, mode):
         log.info("setAncMode %s", mode)
         self._snapshot["ancMode"] = mode
         self.push()
-        return True
 
-    @Slot(int, result=bool)
-    def setAncLevel(self, level: int) -> bool:
+    def _do_setAncLevel(self, level):
         log.info("setAncLevel %s", level)
-        return True
 
-    @Slot(str, str, result=bool)
-    def setProperty(self, key: str, value: str) -> bool:
+    def _do_setProperty(self, key, value):
         log.info("setProperty %s=%s", key, value)
-        return True
 
-    @Slot(str, result=bool)
-    def setConnected(self, value: str) -> bool:
+    def _do_setConnected(self, value):
         log.info("setConnected %s", value)
         want = value == "true"
         if want == self._connected:
-            return True
+            return
         self._connected = want
         self._snapshot["stateKey"] = "connected" if want else "disconnected"
         self.push()
-        return True
 
-    @Slot(str, str, result=bool)
-    def setHotkey(self, key_id: str, combo: str) -> bool:
+    def _do_setHotkey(self, key_id, combo):
         log.info("setHotkey %s=%s", key_id, combo)
-        self.hotkeyRequested.emit(key_id, combo)
-        return True
+        if self.on_hotkey:
+            self.on_hotkey(key_id, combo)
 
-    @Slot(str, result=bool)
-    def setTheme(self, mode: str) -> bool:
+    def _do_setTheme(self, mode):
         log.info("setTheme %s", mode)
-        return True
-
-    # ---- 界面 → 宿主
 
     def push(self) -> None:
-        """把当前快照推给界面（真实实现里由设备事件触发）。"""
-        self.stateChanged.emit(json.dumps(self._snapshot, ensure_ascii=False))
+        if self.on_send:
+            self.on_send(json.dumps(self._snapshot, ensure_ascii=False))
 
     def notify(self, text: str) -> None:
-        """让界面弹一条 toast。"""
-        self.stateChanged.emit(json.dumps({"toast": text}, ensure_ascii=False))
+        if self.on_send:
+            self.on_send(json.dumps({"toast": text}, ensure_ascii=False))

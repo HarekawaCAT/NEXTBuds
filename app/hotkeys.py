@@ -1,7 +1,4 @@
-"""Windows 全局热键（RegisterHotKey + nativeEventFilter）。
-
-不依赖第三方库，只用 ctypes 调 user32。
-"""
+"""Windows 全局热键。"""
 
 from __future__ import annotations
 
@@ -45,7 +42,7 @@ _user32 = ctypes.WinDLL("user32", use_last_error=True)
 
 
 def parse_combo(combo: str) -> tuple[int, int] | None:
-    """'Ctrl+Alt+H' → (modifiers, virtual-key)；无法解析返回 None。"""
+    """解析组合键。"""
     if not combo:
         return None
     parts = [p.strip() for p in combo.split("+") if p.strip()]
@@ -79,7 +76,7 @@ def parse_combo(combo: str) -> tuple[int, int] | None:
 
 
 class HotkeyManager(QAbstractNativeEventFilter):
-    """注册若干全局热键，按下时回调 callbacks[name]。"""
+    """全局热键管理器。"""
 
     def __init__(self, app, callbacks: dict[str, Callable[[], None]]):
         super().__init__()
@@ -155,14 +152,14 @@ class HotkeyManager(QAbstractNativeEventFilter):
                         log.exception("热键回调出错：%s", name)
                 return
 
-# ---- 测试辅助：模拟发送按键（仅用于自检）
+# ---- 测试辅助
 
 _VK_MODS = {"Ctrl": 0x11, "Alt": 0x12, "Shift": 0x10, "Win": 0x5B}
 _KEYEVENTF_KEYUP = 0x0002
 
 
 def send_combo(combo: str) -> bool:
-    """按下并松开一个组合键，用于端到端自检。"""
+    """模拟按键。"""
     parsed = parse_combo(combo)
     if parsed is None:
         return False

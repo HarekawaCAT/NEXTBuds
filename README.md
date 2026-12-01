@@ -27,7 +27,7 @@ HUAWEI FreeBuds 的 Windows 桌面客户端：托盘常驻、全局热键、电�
 |---|---|
 | 协议与设备控制 | Python，复用 OpenFreebuds 核心（`openfreebuds` / `openfreebuds_backend`） |
 | 外壳 | PySide6：托盘、全局热键、单实例、开机自启 |
-| 界面 | 自研 HTML/CSS/JS，通过 `QWebEngineView` + `QWebChannel` 与外壳通信 |
+| 界面 | 自研 HTML/CSS/JS，通过 `QWebEngineView` + `队列轮询` 与外壳通信 |
 
 ### 开发
 
@@ -83,7 +83,7 @@ A Windows desktop client for HUAWEI FreeBuds: always-on tray, global hotkeys, ba
 |---|---|
 | Protocol & device control | Python, reusing the OpenFreebuds core (`openfreebuds` / `openfreebuds_backend`) |
 | Shell | PySide6: tray, global hotkeys, single instance, autostart |
-| UI | Custom HTML/CSS/JS rendered in `QWebEngineView`, bridged with `QWebChannel` |
+| UI | Custom HTML/CSS/JS rendered in `QWebEngineView`, bridged with `队列轮询` |
 
 ### Credits
 
