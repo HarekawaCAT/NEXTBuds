@@ -93,3 +93,26 @@ python -m venv .venv
 1. 关闭华为电脑管家后重跑真机验证
 2. ~~决定是否安装 BluetoothCLTools~~ → 已用 ctypes 自实现（`app/bt_win32.py`）
 3. 若长期跟进上游，建议用 Python **3.14** 虚拟环境，避免每次 `--ignore-requires-python`
+
+## 真机验证结果（2026-12-02 补充）
+
+以管理员权限停掉华为电脑管家服务后，OpenFreebuds 在 **Python 3.15** 上成功连上
+HUAWEI FreeBuds Pro 2：
+
+```
+t+1s state=2 groups=['info', 'state', 'battery', 'anc', 'action', 'config', 'sound', 'dual_connect']
+battery: {"global": 100, "left": 100, "right": 100, "case": 100, "is_charging": "false"}
+结果：读到电量
+```
+
+结论：**协议层可用**，阻碍只有华为电脑管家对 SPP 通道的占用。
+需要停的服务：`MBAMainService`、`HwPCCoreService`、`HiConnectivityService`、`HwDistributedMainService`。
+
+## 蓝牙连接 / 断开的限制
+
+自实现的 `app/bt_win32.py` 走 `BluetoothSetServiceState`，但本机
+`BluetoothFindFirstRadio` 始终返回 **错误 1306**（用 C# P/Invoke 复核同样失败），
+拿不到无线电句柄，导致 `hRadio = NULL` 时调用返回 **87**，连接/断开实际是空操作。
+
+设备枚举（`BluetoothFindFirstDevice`）正常，所以电量、状态读取不受影响。
+待选方案：RFCOMM 触发连接、系统蓝牙面板手动连接，或接受上游的 CLI 工具依赖。

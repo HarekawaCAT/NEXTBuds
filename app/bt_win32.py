@@ -111,8 +111,8 @@ def parse_address(address: str) -> int:
     if len(parts) != 6:
         raise ValueError(f"无效蓝牙地址：{address}")
     value = 0
-    for i, part in enumerate(parts):
-        value |= int(part, 16) << (8 * i)
+    for part in parts:
+        value = (value << 8) | int(part, 16)
     return value
 
 
