@@ -25,3 +25,5 @@ Thumbs.db
 # temp screenshots
 _check.png
 _tmp*.png
+design/_*.png
+
