@@ -33,7 +33,8 @@ python -m venv .venv
 
 ```powershell
 $env:QT_QPA_PLATFORM="offscreen"
-.\.venv\Scripts\python.exe app\main.py --smoke
+.\.venv\Scripts\python.exe app\main.py --smoke --page panel
+.\.venv\Scripts\python.exe app\main.py --smoke --page settings
 ```
 
 输出 `冒烟测试结果：PASS` 表示：页面加载成功 → `qwebchannel.js` 注入成功 →
