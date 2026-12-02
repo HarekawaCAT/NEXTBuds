@@ -41,6 +41,7 @@ exe = EXE(
     upx=False,
     console=False,
     icon="../assets/nextbuds.ico",
+    version="../scripts/version_info.txt",
 )
 
 coll = COLLECT(
