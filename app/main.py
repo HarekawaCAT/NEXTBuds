@@ -107,7 +107,10 @@ class BridgeView(QWebEngineView):
         if not ok:
             return
         self.page().runJavaScript("window.NEXTBuds && window.NEXTBuds.init()")
-        self.bridge.push()
+        if hasattr(self.bridge, "handle"):
+            self.bridge.handle("getSnapshot", [])
+        else:
+            self.bridge.push()
         self._poll.start()
 
     def _drain(self) -> None:

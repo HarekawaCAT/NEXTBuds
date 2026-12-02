@@ -153,7 +153,7 @@ class OfbBridge:
 
     async def _apply(self, method: str, args: list[str]) -> None:
         if method == "getSnapshot":
-            self._emit()
+            self._emit(force=True)
             return
 
         if method == "setAncMode":
@@ -192,12 +192,12 @@ class OfbBridge:
 
     def _snapshot(self) -> dict:
         data = build_snapshot(self._props, self._state)
-        if not data["name"] and self.device_name:
+        if self.device_name:
             data["name"] = self.device_name
         return data
 
-    def _emit(self) -> None:
+    def _emit(self, force: bool = False) -> None:
         payload = json.dumps(self._snapshot(), ensure_ascii=False)
-        if payload != self._last_snapshot:
+        if force or payload != self._last_snapshot:
             self._last_snapshot = payload
             self.signals.snapshot.emit(payload)
