@@ -458,19 +458,24 @@ def run_smoke_ofb(app: QApplication) -> int:
         "battery": {"left": 100, "right": 98, "case": 64, "is_charging": "true"},
         "anc": {"mode": "cancellation", "level": "ultra"},
     }
+    props["anc"]["mode_options"] = "normal,cancellation,awareness"
+    props["anc"]["level_options"] = "comfort,normal,ultra"
+    props["info"] = {"device_model": "BTFT0006", "software_ver": "HarmonyOS 4.2.0.258"}
+    props["state"] = {"in_ear": "true"}
+
     snap = build_snapshot(props, 3)
-    expected = {
-        "connected": True,
-        "charging": True,
-        "battery": [
-            {"label": "左耳", "value": 100},
-            {"label": "右耳", "value": 98},
-            {"label": "充电盒", "value": 64},
-        ],
-        "ancMode": "anc",
-        "level": 2,
-    }
-    ok = snap == expected
+    ok = (
+        snap["connected"] is True
+        and snap["charging"] is True
+        and snap["ancMode"] == "anc"
+        and snap["level"] == 2
+        and len(snap["battery"]) == 3
+        and snap["modes"] == ["off", "anc", "awareness"]
+        and [item["label"] for item in snap["levels"]] == ["轻度", "均衡", "深度"]
+        and snap["voice"] is False
+        and snap["name"] == "BTFT0006"
+        and snap["info"]["software_ver"] == "HarmonyOS 4.2.0.258"
+    )
     _finish("ofb", ok, json.dumps(snap, ensure_ascii=False))
     return 0
 

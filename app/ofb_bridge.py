@@ -14,6 +14,13 @@ log = logging.getLogger("nextbuds.ofb")
 
 MODE_TO_UI = {"normal": "off", "cancellation": "anc", "awareness": "awareness"}
 LEVEL_TO_UI = {"comfort": 1, "normal": 0, "ultra": 2, "dynamic": 3, "voice_boost": 1}
+LEVEL_LABEL = {
+    "comfort": "轻度",
+    "normal": "均衡",
+    "ultra": "深度",
+    "dynamic": "智能",
+    "voice_boost": "人声增强",
+}
 UI_TO_MODE = {v: k for k, v in MODE_TO_UI.items()}
 UI_TO_LEVEL = {1: "comfort", 0: "normal", 2: "ultra", 3: "dynamic"}
 
@@ -23,6 +30,12 @@ STATE_CONNECTED = 3
 class OfbSignals(QObject):
     snapshot = Signal(str)
     toast = Signal(str)
+
+
+def _split(value) -> list[str]:
+    if not isinstance(value, str) or not value:
+        return []
+    return [item for item in value.split(",") if item]
 
 
 def build_snapshot(props: dict, state: int) -> dict:
@@ -44,12 +57,40 @@ def build_snapshot(props: dict, state: int) -> dict:
         charging = raw_charging
 
     anc = props.get("anc") or {}
+    info = props.get("info") or {}
+    raw_state = props.get("state") or {}
+
+    modes = [MODE_TO_UI[m] for m in _split(anc.get("mode_options")) if m in MODE_TO_UI]
+    level_keys = _split(anc.get("level_options"))
+    levels = [
+        {"value": LEVEL_TO_UI[key], "label": LEVEL_LABEL[key]}
+        for key in level_keys
+        if key in LEVEL_TO_UI
+    ]
+
+    in_ear = False
+    raw_in_ear = raw_state.get("in_ear")
+    if isinstance(raw_in_ear, str):
+        try:
+            in_ear = bool(json.loads(raw_in_ear))
+        except ValueError:
+            in_ear = raw_in_ear.lower() == "true"
+    elif isinstance(raw_in_ear, bool):
+        in_ear = raw_in_ear
+
     return {
         "connected": state == STATE_CONNECTED,
         "charging": charging,
         "battery": battery,
         "ancMode": MODE_TO_UI.get(anc.get("mode"), "off"),
         "level": LEVEL_TO_UI.get(anc.get("level"), 0),
+        "modes": modes,
+        "levels": levels,
+        "voice": "voice_boost" in level_keys,
+        "inEar": in_ear,
+        "name": info.get("device_model") or info.get("device_submodel") or "",
+        "firmware": info.get("software_ver") or "",
+        "info": {k: str(v) for k, v in info.items() if str(v).strip()},
     }
 
 

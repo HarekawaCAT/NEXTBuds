@@ -102,6 +102,13 @@ $env:QT_QPA_PLATFORM="offscreen"
 - 华为电脑管家运行时会占住 SPP 通道，此时引擎拿不到数据，快照为 `connected: false`
 - 未指定 `--engine real` 时仍用 `MockBridge`，没有耳机也能演示界面
 
+用合成快照验证界面渲染（电量环、档位芯片、托盘、卡片、信息表）：
+
+```powershell
+$env:QT_QPA_PLATFORM="offscreen"
+.\venv\Scripts\python.exe scripts\verify_snapshot_ui.py
+```
+
 引擎快照自检：
 
 ```powershell

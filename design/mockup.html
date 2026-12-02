@@ -2455,6 +2455,8 @@
 
   let stateKey = 'connected';
   let ancMode = 'anc';
+  const runtimeAnc = { modes: null, levels: null, voice: null };
+  let runtimeBattery = null;
 
   function showToast(text) {
     toast.textContent = text;
@@ -2531,7 +2533,13 @@
 
   function syncAncUi() {
     const state = STATES[stateKey] || {};
-    const support = { anc: !!state.anc, off: true, awareness: !!state.aware };
+    const support = runtimeAnc.modes
+      ? {
+          anc: runtimeAnc.modes.includes('anc'),
+          off: runtimeAnc.modes.includes('off'),
+          awareness: runtimeAnc.modes.includes('awareness'),
+        }
+      : { anc: !!state.anc, off: true, awareness: !!state.aware };
     if (!support[ancMode]) ancMode = 'off';
 
     document.querySelectorAll('#ancSeg button').forEach((b) => {
@@ -2545,8 +2553,14 @@
 
     const levels = document.getElementById('levels');
     const voiceRow = document.getElementById('voiceRow');
-    if (levels) levels.style.display = ancMode === 'anc' && state.levels ? 'flex' : 'none';
-    if (voiceRow) voiceRow.style.display = ancMode === 'awareness' && state.voice ? 'flex' : 'none';
+    if (levels) {
+      const hasRuntimeLevels = !!(runtimeAnc.levels && runtimeAnc.levels.length);
+      levels.style.display = ancMode !== 'off' && (hasRuntimeLevels || state.levels) ? 'flex' : 'none';
+    }
+    if (voiceRow) {
+      const voice = runtimeAnc.voice === null ? !!state.voice : !!runtimeAnc.voice;
+      voiceRow.style.display = ancMode === 'awareness' && voice ? 'flex' : 'none';
+    }
   }
 
   // ---- toolbar: states
@@ -2590,6 +2604,9 @@
     if (!chip) return;
     document.querySelectorAll('#levels .chip').forEach((c) => c.setAttribute('aria-pressed', 'false'));
     chip.setAttribute('aria-pressed', 'true');
+    if (runtimeAnc.levels) {
+      runtimeAnc.levels = runtimeAnc.levels.map((l) => ({ ...l }));
+    }
     NB.call('setAncLevel', Number(chip.dataset.level));
     showToast(`档位：${chip.textContent.trim()}`);
   });
@@ -3119,7 +3136,7 @@
   const generalSettings = { trayHidden: false, showBattery: true, speakNotify: false };
 
   function currentBatteryValue() {
-    const list = (STATES[stateKey] && STATES[stateKey].battery) || [];
+    const list = runtimeBattery || (STATES[stateKey] && STATES[stateKey].battery) || [];
     const vals = list.map((b) => b.value).filter((v) => v > 0);
     return vals.length ? Math.min(...vals) : null;
   }
@@ -3128,7 +3145,7 @@
     const host = document.getElementById('trayBats');
     const icon = document.getElementById('trayIcon');
     if (!host) return;
-    const list = (STATES[stateKey] && STATES[stateKey].battery) || [];
+    const list = runtimeBattery || (STATES[stateKey] && STATES[stateKey].battery) || [];
     const showNums = generalSettings.showBattery && list.length > 0;
     if (icon) icon.hidden = showNums;
     host.hidden = !showNums;
@@ -3385,17 +3402,52 @@
         root.dataset.state = data.connected ? (data.charging ? 'charging' : 'connected') : 'disconnected';
       }
       if (Array.isArray(data.battery) && data.battery.length) {
-        renderBattery(data.battery.map((b) => ({ label: b.label, value: b.value })));
+        runtimeBattery = data.battery.map((b) => ({ label: b.label, value: b.value }));
+        renderBattery(runtimeBattery);
+        updateTrayBattery();
       }
-      if (data.ancMode && ['off', 'anc', 'awareness'].includes(data.ancMode)) {
-        ancMode = data.ancMode;
-        syncAncUi();
+      if (data.name) {
+        const nameEl = document.getElementById('devName');
+        if (nameEl) nameEl.textContent = data.name;
       }
-      if (typeof data.level === 'number') {
+      if (Array.isArray(data.modes) && data.modes.length) runtimeAnc.modes = data.modes;
+      if (Array.isArray(data.levels)) runtimeAnc.levels = data.levels;
+      if (typeof data.voice === 'boolean') runtimeAnc.voice = data.voice;
+      if (data.ancMode && ['off', 'anc', 'awareness'].includes(data.ancMode)) ancMode = data.ancMode;
+
+      if (data.info && typeof data.info === 'object') {
+        const tbody = document.querySelector('#info-connected tbody');
+        if (tbody) {
+          tbody.innerHTML = Object.entries(data.info)
+            .map(([key, value]) => `<tr><td>${key}</td><td>${value}</td></tr>`)
+            .join('');
+        }
+      }
+      if (data.name || (Array.isArray(data.battery) && data.battery.length)) {
+        const card = document.querySelector('#devCards [data-dev="connected"]');
+        if (card) {
+          const nameEl = card.querySelector('.dev-name');
+          const subEl = card.querySelector('.dev-sub');
+          if (nameEl && data.name) nameEl.textContent = data.name;
+          if (subEl && Array.isArray(data.battery) && data.battery.length) {
+            const nums = data.battery.filter((b) => b.label !== '充电盒').map((b) => b.value);
+            if (nums.length) subEl.textContent = `电量 ${Math.min(...nums)}%`;
+          }
+        }
+      }
+
+      const levelsHost = document.getElementById('levels');
+      if (levelsHost && runtimeAnc.levels && runtimeAnc.levels.length) {
+        levelsHost.innerHTML = runtimeAnc.levels
+          .map((l) => `<button class="chip" data-level="${l.value}" aria-pressed="${l.value === data.level}">${l.label}</button>`)
+          .join('');
+      } else if (typeof data.level === 'number') {
         document.querySelectorAll('#levels .chip').forEach((chip) => {
           chip.setAttribute('aria-pressed', String(Number(chip.dataset.level) === data.level));
         });
       }
+
+      syncAncUi();
     }
   };
   window.NEXTBuds = NB;

@@ -38,22 +38,49 @@ window.NEXTBuds.applySnapshot(json)     // 宿主推送状态
 
 ## 三、快照结构
 
+演示模式（`MockBridge`）用 `stateKey` 切换整页状态。
+
+真机模式（`OfbBridge`）用扁平字段，界面按字段增量渲染：
+
 ```json
 {
-  "stateKey": "connected",
+  "connected": true,
+  "charging": false,
+  "battery": [
+    { "label": "左耳", "value": 100 },
+    { "label": "右耳", "value": 18 },
+    { "label": "充电盒", "value": 64 }
+  ],
   "ancMode": "anc",
-  "device": {
-    "name": "HUAWEI FreeBuds Pro 2",
-    "connected": true,
-    "battery": [
-      { "label": "左耳", "value": 100 },
-      { "label": "右耳", "value": 98 },
-      { "label": "充电盒", "value": 64 }
-    ],
-    "capabilities": { "anc": true, "awareness": true, "levels": true, "voice": true, "ear": true }
+  "level": 2,
+  "modes": ["off", "anc", "awareness"],
+  "levels": [
+    { "value": 1, "label": "轻度" },
+    { "value": 0, "label": "均衡" },
+    { "value": 2, "label": "深度" }
+  ],
+  "voice": false,
+  "inEar": true,
+  "name": "HUAWEI FreeBuds Pro 2",
+  "firmware": "HarmonyOS 4.2.0.258",
+  "info": {
+    "device_model": "BTFT0006",
+    "software_ver": "HarmonyOS 4.2.0.258",
+    "serial_number": "8UUC22831178495"
   }
 }
 ```
+
+界面行为：
+
+- `battery` → 电量环、托盘 L/R 数字（同步刷新）
+- `ancMode` / `modes` → 三个模式按钮的可用状态
+- `levels` → 档位芯片按引擎返回的选项重建（轻度/均衡/深度/智能/人声增强）
+- `voice` → 透传人声开关是否可用
+- `name` → 面板标题与设置页卡片标题
+- `info` → 设置页「设备信息」表格
+
+字段缺失时保留上一次的值。
 
 - `stateKey` 命中演示状态时切换整页展示
 - `ancMode` 命中时更新降噪控件
