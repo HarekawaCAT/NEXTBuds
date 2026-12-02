@@ -44,5 +44,8 @@ Name: "{autodesktop}\NEXTBuds"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,NEXTBuds}"; Flags: nowait postinstall skipifsilent
 
+[UninstallRun]
+Filename: "{sys}\taskkill.exe"; Parameters: "/f /im NEXTBuds.exe"; Flags: runhidden; RunOnceId: "KillApp"
+
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\data"
