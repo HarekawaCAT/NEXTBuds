@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import logging
 import os
 import sys
 from pathlib import Path
+
+import qasync
 
 from PySide6.QtCore import QEvent, QRectF, QTimer, QUrl, Qt
 from PySide6.QtGui import QAction, QColor, QCursor, QGuiApplication, QIcon, QPainter, QPen, QPixmap
@@ -40,6 +43,12 @@ DEFAULT_HOTKEYS = {
 ANC_ORDER = ["anc", "off", "awareness"]
 
 log = logging.getLogger("nextbuds")
+
+
+def exec_app(loop) -> int:
+    with loop:
+        loop.run_forever()
+    return 0
 
 
 def page_url(*, panel: bool) -> QUrl:
@@ -310,7 +319,7 @@ def _finish(name: str, ok: bool, detail: str) -> None:
     os._exit(0 if ok else 1)
 
 
-def run_smoke(app: QApplication, page: str) -> int:
+def run_smoke(app: QApplication, loop, page: str) -> int:
     """页面自检。"""
     is_panel = page == "panel"
     bridge = MockBridge()
@@ -354,10 +363,10 @@ def run_smoke(app: QApplication, page: str) -> int:
     view.loadFinished.connect(on_load)
     view.load(page_url(panel=is_panel))
     QTimer.singleShot(60000, lambda: finish(False, "timeout"))
-    return app.exec()
+    return exec_app(loop)
 
 
-def run_smoke_tray(app: QApplication) -> int:
+def run_smoke_tray(app: QApplication, loop) -> int:
     """托盘自检。"""
     log.info("系统托盘可用：%s", QSystemTrayIcon.isSystemTrayAvailable())
     tray = TrayApp(app)
@@ -382,7 +391,7 @@ def run_smoke_tray(app: QApplication) -> int:
 
     QTimer.singleShot(1500, lambda: _finish(
         "tray", not problems, "problems=" + (",".join(problems) if problems else "none")))
-    return app.exec()
+    return exec_app(loop)
 
 
 def run_smoke_hotkeys(app: QApplication) -> int:
@@ -413,7 +422,7 @@ def run_smoke_hotkeys(app: QApplication) -> int:
     return 0
 
 
-def run_smoke_hotkey_fire(app: QApplication) -> int:
+def run_smoke_hotkey_fire(app: QApplication, loop) -> int:
     """热键触发自检。"""
     from hotkeys import send_combo
 
@@ -425,7 +434,7 @@ def run_smoke_hotkey_fire(app: QApplication) -> int:
     QTimer.singleShot(400, lambda: send_combo("Ctrl+Alt+1") or _finish("hotkey-fire", False, "send failed"))
     QTimer.singleShot(1800, lambda: (_finish("hotkey-fire", bool(fired), f"fired={fired}"),
                                      manager.unregister_all()))
-    return app.exec()
+    return exec_app(loop)
 
 
 def run_smoke_bt(app: QApplication) -> int:
@@ -480,13 +489,13 @@ def run_smoke_ofb(app: QApplication) -> int:
     return 0
 
 
-def run_smoke_engine(app: QApplication, device: str = '', address: str = '') -> int:
+def run_smoke_engine(app: QApplication, loop, device: str = '', address: str = '') -> int:
     """引擎线程自检。"""
     from ofb_bridge import OfbBridge
 
     got = {"toast": None, "snap": None}
 
-    bridge = OfbBridge(device, address)
+    bridge = OfbBridge(device, address, loop=loop)
     bridge.signals.toast.connect(lambda text: got.__setitem__("toast", text))
     bridge.signals.snapshot.connect(lambda text: got.__setitem__("snap", text))
 
@@ -495,7 +504,7 @@ def run_smoke_engine(app: QApplication, device: str = '', address: str = '') -> 
         _finish("engine", ok, f"snapshot={got['snap']} toast={got['toast']}")
 
     QTimer.singleShot(8000, finish)
-    return app.exec()
+    return exec_app(loop)
 
 
 def main() -> int:
@@ -523,24 +532,27 @@ def main() -> int:
     app.setApplicationName("NEXTBuds")
     app.setQuitOnLastWindowClosed(False)
 
+    loop = qasync.QEventLoop(app)
+    asyncio.set_event_loop(loop)
+
     if not UI_FILE.exists():
         log.error("找不到界面文件：%s", UI_FILE)
         return 2
 
     if args.smoke:
-        return run_smoke(app, args.page)
+        return run_smoke(app, loop, args.page)
     if args.smoke_tray:
-        return run_smoke_tray(app)
+        return run_smoke_tray(app, loop)
     if args.smoke_hotkeys:
         return run_smoke_hotkeys(app)
     if args.smoke_hotkey_fire:
-        return run_smoke_hotkey_fire(app)
+        return run_smoke_hotkey_fire(app, loop)
     if args.smoke_bt:
         return run_smoke_bt(app)
     if args.smoke_ofb:
         return run_smoke_ofb(app)
     if args.smoke_engine:
-        return run_smoke_engine(app, args.device, args.address)
+        return run_smoke_engine(app, loop, args.device, args.address)
     if args.open_bt:
         from bt_win32 import open_bluetooth_settings
 
@@ -550,7 +562,7 @@ def main() -> int:
     if args.engine == "real":
         from ofb_bridge import OfbBridge
 
-        bridge = OfbBridge(args.device, args.address)
+        bridge = OfbBridge(args.device, args.address, loop=loop)
 
     tray = TrayApp(app, bridge)
     if args.panel:
@@ -558,7 +570,7 @@ def main() -> int:
     if args.settings:
         tray.open_settings()
 
-    return app.exec()
+    return exec_app(loop)
 
 
 if __name__ == "__main__":

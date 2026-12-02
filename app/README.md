@@ -99,6 +99,7 @@ $env:QT_QPA_PLATFORM="offscreen"
 注意事项：
 
 - 耳机要先在系统蓝牙里连上，程序不做连接
+- **同一时间只能有一个程序占用 SPP 通道**：先退出 OpenFreebuds 桌面版、MagicPods、华为电脑管家，否则会 `Driver startup failed`
 - 华为电脑管家运行时会占住 SPP 通道，此时引擎拿不到数据，快照为 `connected: false`
 - 未指定 `--engine real` 时仍用 `MockBridge`，没有耳机也能演示界面
 

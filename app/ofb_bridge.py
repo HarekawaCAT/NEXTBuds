@@ -1,13 +1,11 @@
-"""OpenFreebuds 引擎桥接。"""
+"""OpenFreebuds 引擎桥接（qasync 主线程事件循环）。"""
 
 from __future__ import annotations
 
 import asyncio
-import ctypes
 import json
 import logging
 import queue
-import threading
 
 from PySide6.QtCore import QObject, Signal
 
@@ -39,6 +37,17 @@ def _split(value) -> list[str]:
     return [item for item in value.split(",") if item]
 
 
+def _parse_bool(value, default: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        try:
+            return bool(json.loads(value))
+        except ValueError:
+            return value.lower() == "true"
+    return default
+
+
 def build_snapshot(props: dict, state: int) -> dict:
     battery_props = props.get("battery") or {}
     battery = []
@@ -46,16 +55,6 @@ def build_snapshot(props: dict, state: int) -> dict:
         value = battery_props.get(key)
         if isinstance(value, int):
             battery.append({"label": label, "value": value})
-
-    charging = False
-    raw_charging = battery_props.get("is_charging")
-    if isinstance(raw_charging, str):
-        try:
-            charging = bool(json.loads(raw_charging))
-        except ValueError:
-            charging = raw_charging.lower() == "true"
-    elif isinstance(raw_charging, bool):
-        charging = raw_charging
 
     anc = props.get("anc") or {}
     info = props.get("info") or {}
@@ -69,26 +68,16 @@ def build_snapshot(props: dict, state: int) -> dict:
         if key in LEVEL_TO_UI
     ]
 
-    in_ear = False
-    raw_in_ear = raw_state.get("in_ear")
-    if isinstance(raw_in_ear, str):
-        try:
-            in_ear = bool(json.loads(raw_in_ear))
-        except ValueError:
-            in_ear = raw_in_ear.lower() == "true"
-    elif isinstance(raw_in_ear, bool):
-        in_ear = raw_in_ear
-
     return {
         "connected": state == STATE_CONNECTED,
-        "charging": charging,
+        "charging": _parse_bool(battery_props.get("is_charging")),
         "battery": battery,
         "ancMode": MODE_TO_UI.get(anc.get("mode"), "off"),
         "level": LEVEL_TO_UI.get(anc.get("level"), 0),
         "modes": modes,
         "levels": levels,
         "voice": "voice_boost" in level_keys,
-        "inEar": in_ear,
+        "inEar": _parse_bool(raw_state.get("in_ear")),
         "name": info.get("device_model") or info.get("device_submodel") or "",
         "firmware": info.get("software_ver") or "",
         "info": {k: str(v) for k, v in info.items() if str(v).strip()},
@@ -96,7 +85,7 @@ def build_snapshot(props: dict, state: int) -> dict:
 
 
 class OfbBridge:
-    def __init__(self, device_name: str = "", device_address: str = ""):
+    def __init__(self, device_name: str = "", device_address: str = "", loop=None):
         self.device_name = device_name
         self.device_address = device_address
         self.signals = OfbSignals()
@@ -105,26 +94,16 @@ class OfbBridge:
         self._state = 0
         self._manager = None
         self._last_snapshot = ""
-        self._thread = threading.Thread(target=self._thread_main, name="ofb", daemon=True)
-        self._thread.start()
+        self._polls = 0
+
+        self._loop = loop or asyncio.get_event_loop()
+        self._task = self._loop.create_task(self._run())
 
     def handle(self, method: str, args: list[str]) -> None:
         self._commands.put((method, list(args or [])))
 
     def notify(self, text: str) -> None:
         self.signals.toast.emit(text)
-
-    def _thread_main(self) -> None:
-        ctypes.windll.ole32.CoInitializeEx(None, 0x2)
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            loop.run_until_complete(self._run())
-        except Exception:
-            log.exception("OpenFreebuds 线程退出")
-        finally:
-            loop.close()
-            ctypes.windll.ole32.CoUninitialize()
 
     async def _run(self) -> None:
         import openfreebuds
@@ -150,13 +129,13 @@ class OfbBridge:
             state = await self._manager.get_state()
             props = await self._manager.get_property(None, None)
         except Exception:
+            log.exception("读取设备状态失败")
             return
         if not isinstance(props, dict):
             props = {}
-        polls = getattr(self, "_polls", 0) + 1
-        self._polls = polls
-        if polls <= 8:
-            log.info("poll#%s state=%s groups=%s", polls, state, sorted(props.keys()))
+        self._polls += 1
+        if self._polls <= 8:
+            log.info("poll#%s state=%s groups=%s", self._polls, state, sorted(props.keys()))
         if state == self._state and props == self._props:
             return
         self._state = state
@@ -166,6 +145,7 @@ class OfbBridge:
     async def _drain(self) -> None:
         while not self._commands.empty():
             method, args = self._commands.get_nowait()
+            log.info("apply %s %s", method, args)
             try:
                 await self._apply(method, args)
             except Exception:
@@ -179,7 +159,8 @@ class OfbBridge:
         if method == "setAncMode":
             mode = UI_TO_MODE.get(args[0] if args else "off", "normal")
             await self._manager.set_property("anc", "mode", mode)
-            await self._poll()
+            await asyncio.sleep(1)
+            await self._refresh_anc()
             return
 
         if method == "setAncLevel":
@@ -188,7 +169,8 @@ class OfbBridge:
             except (ValueError, IndexError, KeyError):
                 return
             await self._manager.set_property("anc", "level", level)
-            await self._poll()
+            await asyncio.sleep(1)
+            await self._refresh_anc()
             return
 
         if method == "setConnected":
@@ -198,8 +180,21 @@ class OfbBridge:
         if method in ("setProperty", "setTheme", "setHotkey"):
             log.info("%s %s", method, args)
 
+    async def _refresh_anc(self) -> None:
+        try:
+            anc = await self._manager.get_property("anc", None)
+        except Exception:
+            log.exception("读取降噪状态失败")
+            return
+        if isinstance(anc, dict) and anc:
+            self._props = {**self._props, "anc": anc}
+            self._emit()
+
     def _snapshot(self) -> dict:
-        return build_snapshot(self._props, self._state)
+        data = build_snapshot(self._props, self._state)
+        if not data["name"] and self.device_name:
+            data["name"] = self.device_name
+        return data
 
     def _emit(self) -> None:
         payload = json.dumps(self._snapshot(), ensure_ascii=False)

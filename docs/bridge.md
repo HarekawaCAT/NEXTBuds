@@ -101,3 +101,29 @@ window.NEXTBuds.host                      // 是否已连宿主
 window.NEXTBuds.call('setAncMode', 'off') // 手动触发
 window.__nbQueue                          // 待发送队列
 ```
+
+## 六、真机引擎（OfbBridge）
+
+- 引擎跑在 **qasync 主线程事件循环** 里（`qasync.QEventLoop(app)` + `loop.run_forever()`）。
+  早先在工作线程里跑能读、但写入不生效，已改为主线程。
+- 读写验证（2026-12-02，HUAWEI FreeBuds Pro 2）：
+
+```
+SNAP mode=anc level=2 battery=[('左耳',95),('右耳',93),('充电盒',100)] levels=['轻度','均衡','深度']
+SEND awareness → SNAP mode=awareness
+SEND off       → SNAP mode=off
+```
+
+- 写入后主动 `get_property("anc", None)` 回读再推快照，避免全量轮询漏掉变化。
+
+## 七、SPP 通道占用
+
+耳机的控制通道同一时间只能被一个程序占用。实测会抢通道的程序：
+
+| 程序 | 说明 |
+|---|---|
+| OpenFreebuds 桌面版 | 退出后通道立即可用（本案的元凶） |
+| MagicPods | 商店版后台服务，同样占用 |
+| 华为电脑管家 | 服务运行时占用（禁用/停止后释放） |
+
+引擎拿不到通道时表现为 `Driver startup failed`，快照停在 `connected: false`。
