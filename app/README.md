@@ -108,3 +108,35 @@ $env:QT_QPA_PLATFORM="offscreen"
 .\.venv\Scripts\python.exe app\main.py --smoke-ofb      # 属性 → 快照转换
 .\.venv\Scripts\python.exe app\main.py --smoke-engine   # 后台线程 + 信号
 ```
+
+
+## 打包
+
+```powershell
+.\venv\Scripts\python.exe -m pip install pyinstaller
+.\venv\Scripts\powershell.exe -File scripts\build.ps1   # 或直接执行下面的命令
+```
+
+实际构建：
+
+```powershell
+.\venv\Scripts\python.exe scripts\make_icon.py
+.\venv\Scripts\python.exe -m PyInstaller app\nextbuds.spec --noconfirm --clean --distpath dist --workpath build
+```
+
+产物：`dist\NEXTBuds\NEXTBuds.exe`（onedir，约 500 MB，主要是 Qt WebEngine）。
+
+已验证（打包后的 exe）：
+
+```powershell
+dist\NEXTBuds\NEXTBuds.exe --smoke --page panel   # exit 0
+dist\NEXTBuds\NEXTBuds.exe --smoke-tray           # exit 0
+dist\NEXTBuds\NEXTBuds.exe --smoke-hotkey-fire    # exit 0
+```
+
+说明：
+
+- 用的是 `--onedir`，启动快、WebEngine 资源稳定；想单文件可改 `EXE(..., onefile)`，但首次启动会解压
+- `design/mockup.html` 通过 `sys._MEIPASS` 打包进 `design/`
+- 图标由 `scripts/make_icon.py` 生成 `assets/nextbuds.ico`
+- 已在 spec 里剔除 WebEngine 调试资源和多余翻译（省约 130 MB）

@@ -17,7 +17,10 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QVBoxLayout,
 from bridge import MockBridge
 from hotkeys import HotkeyManager
 
-ROOT = Path(__file__).resolve().parent.parent
+if getattr(sys, "frozen", False):
+    ROOT = Path(sys._MEIPASS)
+else:
+    ROOT = Path(__file__).resolve().parent.parent
 UI_FILE = ROOT / "design" / "mockup.html"
 
 PANEL_WIDTH = 372

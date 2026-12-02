@@ -36,6 +36,8 @@ git clone https://github.com/HarekawaCAT/NEXTBuds.git
 cd NextBuds
 ```
 
+打包：`scripts/build.ps1`，产物在 `dist/NEXTBuds/`。
+
 ### 致谢
 
 本项目**派生自 [OpenFreebuds](https://github.com/melianmiko/OpenFreebuds)**——一个由 [MelianMiko](https://github.com/melianmiko) 编写的、
