@@ -99,6 +99,7 @@ class OfbBridge:
         self.on_open_settings = None
         self.on_quit = None
         self.on_tray_battery = None
+        self._switching = False
 
         self._loop = loop or asyncio.get_event_loop()
         self._task = self._loop.create_task(self._run())
@@ -180,6 +181,11 @@ class OfbBridge:
             await self._refresh_anc()
             return
 
+        if method == "useDevice":
+            if len(args) >= 2:
+                await self._switch_device(args[0], args[1])
+            return
+
         if method == "setTrayBattery":
             if self.on_tray_battery:
                 self.on_tray_battery(str(args[0] if args else "true").lower() in ("1", "true", "on"))
@@ -216,7 +222,46 @@ class OfbBridge:
         data = build_snapshot(self._props, self._state)
         if self.device_name:
             data["name"] = self.device_name
+        data["deviceAddress"] = self.device_address
+        data["devices"] = self._paired_devices()
         return data
+
+    @staticmethod
+    def _paired_devices() -> list[dict]:
+        try:
+            from bt_win32 import list_paired
+        except Exception:
+            return []
+        try:
+            return [
+                {"name": item["name"], "address": item["address"], "connected": item["connected"]}
+                for item in list_paired()
+            ]
+        except Exception:
+            return []
+
+    async def _switch_device(self, name: str, address: str) -> None:
+        if self._switching:
+            return
+        self._switching = True
+        try:
+            await self._manager.stop()
+        except Exception:
+            log.debug("停止旧设备失败", exc_info=True)
+        self.device_name = name
+        self.device_address = address
+        self._props = {}
+        self._state = 0
+        self._polls = 0
+        self._warned = False
+        try:
+            await self._manager.start(name, address)
+            log.info("切换设备：%s (%s)", name, address)
+        except Exception:
+            log.exception("切换设备失败")
+            self.notify(f"连接 {name} 失败")
+        finally:
+            self._switching = False
 
     def _emit(self, force: bool = False) -> None:
         payload = json.dumps(self._snapshot(), ensure_ascii=False)

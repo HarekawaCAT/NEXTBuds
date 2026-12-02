@@ -64,6 +64,9 @@ class MockBridge:
         if self.on_quit:
             self.on_quit()
 
+    def _do_useDevice(self, name, address=""):
+        self.notify(f"演示模式：{name}")
+
     def _do_setTrayBattery(self, value):
         if self.on_tray_battery:
             self.on_tray_battery(str(value).lower() in ("1", "true", "on"))

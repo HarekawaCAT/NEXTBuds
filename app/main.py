@@ -200,8 +200,8 @@ def battery_color(value: int) -> QColor:
     return QColor("#30a46c")
 
 
-def make_tray_icon(battery: int | None = None) -> QIcon:
-    """绘制托盘图标；给 battery 时显示电量数字。"""
+def make_tray_icon(battery: tuple[int, int] | None = None) -> QIcon:
+    """绘制托盘图标；给 (左耳, 右耳) 时叠放两个电量数字。"""
     icon = QIcon()
     light = system_is_light()
     for size in (16, 20, 24, 32, 48, 64):
@@ -211,12 +211,16 @@ def make_tray_icon(battery: int | None = None) -> QIcon:
         p.setRenderHint(QPainter.Antialiasing)
 
         if battery is not None:
+            left, right = battery
             font = QFont("Segoe UI")
             font.setBold(True)
-            font.setPixelSize(int(size * (0.72 if battery >= 100 else 0.88)))
+            font.setPixelSize(max(6, int(size * 0.40)))
             p.setFont(font)
-            p.setPen(QPen(battery_color(battery)))
-            p.drawText(QRectF(0, 0, size, size), Qt.AlignCenter, str(battery))
+            half = size / 2
+            p.setPen(QPen(battery_color(left)))
+            p.drawText(QRectF(0, 0, size, half), Qt.AlignCenter, str(left))
+            p.setPen(QPen(battery_color(right)))
+            p.drawText(QRectF(0, half, size, half), Qt.AlignCenter, str(right))
             p.end()
             icon.addPixmap(pm)
             continue
@@ -440,10 +444,15 @@ class TrayApp:
         self._refresh_tray("")
 
     def _refresh_tray(self, name: str) -> None:
-        values = [b["value"] for b in self._battery if b.get("label") != "充电盒"]
-        value = min(values) if values else None
-        dark = not system_is_light()
-        self.tray.setIcon(make_tray_icon(value if (self.show_battery and value is not None) else None))
+        left = next((b["value"] for b in self._battery if b.get("label") == "左耳"), None)
+        right = next((b["value"] for b in self._battery if b.get("label") == "右耳"), None)
+        if left is None and right is None:
+            pair = None
+        elif left is None or right is None:
+            pair = (left if left is not None else right, left if left is not None else right)
+        else:
+            pair = (left, right)
+        self.tray.setIcon(make_tray_icon(pair if self.show_battery else None))
 
         parts = [name] if name else ["NEXTBuds"]
         for item in self._battery:
