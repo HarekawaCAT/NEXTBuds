@@ -15,6 +15,8 @@ import qasync
 from PySide6.QtCore import QEvent, QRectF, QTimer, QUrl, Qt
 from PySide6.QtGui import QAction, QColor, QCursor, QFont, QGuiApplication, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWebEngineWidgets import QWebEngineView
+
+from icon import app_icon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QVBoxLayout, QWidget
 
 from bridge import MockBridge
@@ -310,7 +312,7 @@ class SettingsWindow(QWidget):
     def __init__(self, bridge: MockBridge):
         super().__init__(None, Qt.Window)
         self.setWindowTitle("NEXTBuds")
-        self.setWindowIcon(make_tray_icon())
+        self.setWindowIcon(app_icon())
         self.view = BridgeView(bridge, self)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -333,7 +335,7 @@ class TrayApp:
         self.show_battery = True
         self._battery: list[dict] = []
 
-        self.tray = QSystemTrayIcon(make_tray_icon())
+        self.tray = QSystemTrayIcon(app_icon())
         self.tray.setToolTip("NEXTBuds")
         self.tray.show()
 
@@ -452,7 +454,10 @@ class TrayApp:
             pair = (left if left is not None else right, left if left is not None else right)
         else:
             pair = (left, right)
-        self.tray.setIcon(make_tray_icon(pair if self.show_battery else None))
+        if self.show_battery and pair is not None:
+            self.tray.setIcon(make_tray_icon(pair))
+        else:
+            self.tray.setIcon(app_icon())
 
         parts = [name] if name else ["NEXTBuds"]
         for item in self._battery:

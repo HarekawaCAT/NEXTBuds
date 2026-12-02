@@ -11,7 +11,7 @@ a = Analysis(
     ["main.py"],
     pathex=["."],
     binaries=[],
-    datas=[("../design/mockup.html", "design")],
+    datas=[("../design/mockup.html", "design"), ("../assets/app-icon.svg", "assets")],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
