@@ -2,7 +2,7 @@
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$version = "0.1.0"
+$version = "0.1.1"
 $src = "dist\NEXTBuds"
 $outDir = "dist\NEXTBuds-$version-portable-win64"
 

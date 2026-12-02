@@ -95,6 +95,7 @@ class OfbBridge:
         self._manager = None
         self._last_snapshot = ""
         self._polls = 0
+        self._warned = False
 
         self._loop = loop or asyncio.get_event_loop()
         self._task = self._loop.create_task(self._run())
@@ -136,6 +137,9 @@ class OfbBridge:
         self._polls += 1
         if self._polls <= 8:
             log.info("poll#%s state=%s groups=%s", self._polls, state, sorted(props.keys()))
+        if state != STATE_CONNECTED and self._polls >= 10 and not self._warned:
+            self._warned = True
+            self.notify("耳机未连接：请在系统蓝牙里连接，并关闭其它耳机管理软件")
         if state == self._state and props == self._props:
             return
         self._state = state

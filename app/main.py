@@ -45,6 +45,25 @@ ANC_ORDER = ["anc", "off", "awareness"]
 log = logging.getLogger("nextbuds")
 
 
+def detect_device() -> tuple[str, str] | None:
+    """在已配对设备里找一台受支持的耳机。"""
+    try:
+        from openfreebuds.driver import DEVICE_TO_DRIVER_MAP
+    except Exception:
+        return None
+    try:
+        from bt_win32 import list_paired
+    except Exception:
+        return None
+
+    paired = [d for d in list_paired() if d["name"] in DEVICE_TO_DRIVER_MAP]
+    if not paired:
+        return None
+    connected = [d for d in paired if d["connected"]]
+    device = (connected or paired)[0]
+    return device["name"], device["address"]
+
+
 def is_portable() -> bool:
     if not getattr(sys, "frozen", False):
         return False
@@ -208,20 +227,31 @@ class PanelWindow(QWidget):
             return
         if h > 0:
             self.resize(PANEL_WIDTH, h)
+            if self.isVisible():
+                self._place()
 
     def event(self, e) -> bool:
         if e.type() == QEvent.WindowDeactivate and self.isVisible():
             self.hide()
         return super().event(e)
 
-    def popup_near_tray(self) -> None:
+    def _place(self) -> None:
         screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
         area = screen.availableGeometry()
         size = self.size()
-        self.move(area.right() - size.width() - 12, area.bottom() - size.height() - 12)
+        x = area.right() - size.width() - 12
+        y = area.bottom() - size.height() - 12
+        log.info("panel geometry=%sx%s -> (%s,%s) screen=%s", size.width(), size.height(), x, y, area)
+        self.move(x, y)
+
+    def popup_near_tray(self) -> None:
+        if not self.isVisible():
+            self._place()
         self.show()
+        self._place()
         self.raise_()
         self.activateWindow()
+        QTimer.singleShot(120, self._place)
 
 
 class SettingsWindow(QWidget):
@@ -245,6 +275,8 @@ class TrayApp:
         self.bridge = bridge or MockBridge()
         self._panel: PanelWindow | None = None
         self._settings: SettingsWindow | None = None
+
+        self._panel = PanelWindow(self.bridge)
 
         self.tray = QSystemTrayIcon(make_tray_icon())
         self.tray.setToolTip("NEXTBuds")
@@ -520,6 +552,12 @@ def run_smoke_engine(app: QApplication, loop, device: str = '', address: str = '
 
     got = {"toast": None, "snap": None}
 
+    if not (device and address):
+        found = detect_device()
+        if found:
+            device, address = found
+            log.info("自动检测到耳机：%s %s", device, address)
+
     bridge = OfbBridge(device, address, loop=loop)
     bridge.signals.toast.connect(lambda text: got.__setitem__("toast", text))
     bridge.signals.snapshot.connect(lambda text: got.__setitem__("snap", text))
@@ -543,7 +581,7 @@ def main() -> int:
     parser.add_argument("--smoke-bt", action="store_true", help="蓝牙模块自检")
     parser.add_argument("--smoke-ofb", action="store_true", help="引擎快照自检")
     parser.add_argument("--smoke-engine", action="store_true", help="引擎线程自检")
-    parser.add_argument("--engine", choices=["mock", "real"], default="mock", help="数据引擎")
+    parser.add_argument("--engine", choices=["auto", "mock", "real"], default="auto", help="数据引擎")
     parser.add_argument("--device", default="", help="设备名")
     parser.add_argument("--address", default="", help="蓝牙地址")
     parser.add_argument("--open-bt", action="store_true", help="打开系统蓝牙设置")
@@ -585,11 +623,23 @@ def main() -> int:
 
         return 0 if open_bluetooth_settings() else 1
 
-    bridge = MockBridge()
-    if args.engine == "real":
+    bridge = None
+    if args.engine in ("auto", "real"):
         from ofb_bridge import OfbBridge
 
-        bridge = OfbBridge(args.device, args.address, loop=loop)
+        if args.device and args.address:
+            bridge = OfbBridge(args.device, args.address, loop=loop)
+        else:
+            found = detect_device()
+            if found:
+                log.info("自动检测到耳机：%s %s", found[0], found[1])
+                bridge = OfbBridge(found[0], found[1], loop=loop)
+            else:
+                log.info("未检测到受支持的已配对耳机")
+        if bridge is None and args.engine == "real":
+            log.warning("real 模式但未找到耳机，回落到演示数据")
+    if bridge is None:
+        bridge = MockBridge()
 
     tray = TrayApp(app, bridge)
     if args.panel:
