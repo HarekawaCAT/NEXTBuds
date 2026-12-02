@@ -45,6 +45,28 @@ ANC_ORDER = ["anc", "off", "awareness"]
 log = logging.getLogger("nextbuds")
 
 
+def is_portable() -> bool:
+    if not getattr(sys, "frozen", False):
+        return False
+    return (Path(sys.executable).parent / "portable.marker").exists()
+
+
+def setup_portable_storage(app: QApplication) -> None:
+    if not is_portable():
+        return
+    from PySide6.QtWebEngineCore import QWebEngineProfile
+
+    base = Path(sys.executable).parent
+    data = base / "data"
+    (data / "profile").mkdir(parents=True, exist_ok=True)
+    (data / "cache").mkdir(parents=True, exist_ok=True)
+
+    profile = QWebEngineProfile.defaultProfile()
+    profile.setPersistentStoragePath(str(data / "profile"))
+    profile.setCachePath(str(data / "cache"))
+    log.info("便携模式：数据目录 %s", data)
+
+
 def exec_app(loop) -> int:
     with loop:
         loop.run_forever()
@@ -531,6 +553,8 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("NEXTBuds")
     app.setQuitOnLastWindowClosed(False)
+
+    setup_portable_storage(app)
 
     loop = qasync.QEventLoop(app)
     asyncio.set_event_loop(loop)

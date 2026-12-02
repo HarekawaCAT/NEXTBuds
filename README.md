@@ -36,7 +36,7 @@ git clone https://github.com/HarekawaCAT/NEXTBuds.git
 cd NextBuds
 ```
 
-打包：`scripts/build.ps1`，产物在 `dist/NEXTBuds/`。
+打包：`scripts/build.ps1`，一次产出 onedir、便携版 zip 和安装包（见 `app/README.md`）。
 
 ### 致谢
 

@@ -132,7 +132,43 @@ $env:QT_QPA_PLATFORM="offscreen"
 .\venv\Scripts\python.exe -m PyInstaller app\nextbuds.spec --noconfirm --clean --distpath dist --workpath build
 ```
 
-产物：`dist\NEXTBuds\NEXTBuds.exe`（onedir，约 500 MB，主要是 Qt WebEngine）。
+产物：
+
+| 文件 | 说明 | 体积 |
+|---|---|---|
+| `dist/NEXTBuds/NEXTBuds.exe` | onedir 主程序 | — |
+| `dist/NEXTBuds-0.1.0-portable-win64.zip` | **便携版**，解压即用 | ~193 MB |
+| `dist/installer/NEXTBuds-0.1.0-setup.exe` | **安装版**（Inno Setup） | ~128 MB |
+
+一键全部构建：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1
+```
+
+便携版特性：
+
+- 压缩包内含 `portable.marker`，程序启动时识别为便携模式
+- WebEngine 配置与缓存写入 **exe 同级的 `data/`**，删文件夹即完全卸载
+- 无需管理员权限
+
+安装版特性：
+
+- 安装到 `Program Files\NEXTBuds`，开始菜单含「NEXTBuds」和「卸载」
+- 可选桌面快捷方式，安装向导中文（首次构建需把 `ChineseSimplified.isl` 放到
+  Inno Setup 的 `Languages` 目录）
+- 卸载时清理 `data/` 目录
+
+两者共用同一份 onedir 构建产物，已验证：
+
+```powershell
+# 便携版
+dist\NEXTBuds.exe --smoke --page panel      # exit 0，生成 data/profile、data/cache
+
+# 安装版（静默安装 → 运行 → 卸载）
+NEXTBuds-0.1.0-setup.exe /VERYSILENT /DIR=...
+unins000.exe /VERYSILENT                     # exit 0，目录被清理
+```
 
 已验证（打包后的 exe）：
 
