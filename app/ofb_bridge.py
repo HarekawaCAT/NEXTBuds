@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import json
 import logging
 import queue
@@ -114,6 +115,7 @@ class OfbBridge:
         self.signals.toast.emit(text)
 
     def _thread_main(self) -> None:
+        ctypes.windll.ole32.CoInitializeEx(None, 0x2)
         loop = asyncio.new_event_loop()
         asyncio.set_event_loop(loop)
         try:
@@ -122,6 +124,7 @@ class OfbBridge:
             log.exception("OpenFreebuds 线程退出")
         finally:
             loop.close()
+            ctypes.windll.ole32.CoUninitialize()
 
     async def _run(self) -> None:
         import openfreebuds
@@ -130,7 +133,7 @@ class OfbBridge:
         if self.device_name and self.device_address:
             try:
                 await self._manager.start(self.device_name, self.device_address)
-                log.info("已启动设备驱动：%s", self.device_name)
+                log.info("已启动设备驱动：%s role=%s", self.device_name, self._manager.role)
             except Exception:
                 log.exception("启动设备失败")
                 self.notify("启动耳机失败，请检查系统蓝牙连接")
@@ -150,6 +153,10 @@ class OfbBridge:
             return
         if not isinstance(props, dict):
             props = {}
+        polls = getattr(self, "_polls", 0) + 1
+        self._polls = polls
+        if polls <= 8:
+            log.info("poll#%s state=%s groups=%s", polls, state, sorted(props.keys()))
         if state == self._state and props == self._props:
             return
         self._state = state
