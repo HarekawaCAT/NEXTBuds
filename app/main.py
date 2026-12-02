@@ -13,7 +13,7 @@ from pathlib import Path
 import qasync
 
 from PySide6.QtCore import QEvent, QRectF, QTimer, QUrl, Qt
-from PySide6.QtGui import QAction, QColor, QCursor, QGuiApplication, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QAction, QColor, QCursor, QFont, QGuiApplication, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QVBoxLayout, QWidget
 
@@ -130,6 +130,8 @@ class BridgeView(QWebEngineView):
         if hasattr(bridge, "signals"):
             bridge.signals.snapshot.connect(self.send_to_page)
             bridge.signals.toast.connect(self._send_toast)
+        elif hasattr(bridge, "add_listener"):
+            bridge.add_listener(self.send_to_page)
         else:
             bridge.on_send = self.send_to_page
 
@@ -188,16 +190,38 @@ def system_is_light() -> bool:
         return False
 
 
-def make_tray_icon() -> QIcon:
-    """绘制托盘图标。"""
+def battery_color(value: int) -> QColor:
+    if value <= 10:
+        return QColor("#e5484d")
+    if value <= 20:
+        return QColor("#f5a524")
+    if value <= 40:
+        return QColor("#f5d90a")
+    return QColor("#30a46c")
+
+
+def make_tray_icon(battery: int | None = None) -> QIcon:
+    """绘制托盘图标；给 battery 时显示电量数字。"""
     icon = QIcon()
+    light = system_is_light()
     for size in (16, 20, 24, 32, 48, 64):
         pm = QPixmap(size, size)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
 
-        color = QColor("#1b1b1b") if system_is_light() else QColor("#f2f2f2")
+        if battery is not None:
+            font = QFont("Segoe UI")
+            font.setBold(True)
+            font.setPixelSize(int(size * (0.72 if battery >= 100 else 0.88)))
+            p.setFont(font)
+            p.setPen(QPen(battery_color(battery)))
+            p.drawText(QRectF(0, 0, size, size), Qt.AlignCenter, str(battery))
+            p.end()
+            icon.addPixmap(pm)
+            continue
+
+        color = QColor("#1b1b1b") if light else QColor("#f2f2f2")
         pen = QPen(color)
         pen.setWidthF(max(1.4, size * 0.10))
         pen.setCapStyle(Qt.RoundCap)
@@ -302,9 +326,24 @@ class TrayApp:
 
         self._panel = PanelWindow(self.bridge)
 
+        self.show_battery = True
+        self._battery: list[dict] = []
+
         self.tray = QSystemTrayIcon(make_tray_icon())
         self.tray.setToolTip("NEXTBuds")
         self.tray.show()
+
+        if hasattr(self.bridge, "signals"):
+            self.bridge.signals.snapshot.connect(self.update_battery)
+        elif hasattr(self.bridge, "add_listener"):
+            self.bridge.add_listener(self.update_battery)
+
+        if hasattr(self.bridge, "on_tray_battery"):
+            self.bridge.on_tray_battery = self.set_tray_battery
+        if hasattr(self.bridge, "on_open_settings"):
+            self.bridge.on_open_settings = self.open_settings
+        if hasattr(self.bridge, "on_quit"):
+            self.bridge.on_quit = self.quit
 
         menu = QMenu()
         act_settings = QAction("设置", menu)
@@ -384,6 +423,32 @@ class TrayApp:
             self.panel.hide()
         else:
             self.panel.popup_near_tray()
+
+    def update_battery(self, payload: str) -> None:
+        try:
+            data = json.loads(payload)
+        except (TypeError, ValueError):
+            return
+        if isinstance(data, dict) and isinstance(data.get("battery"), list):
+            self._battery = data["battery"]
+            self._refresh_tray(data.get("name") or "")
+            if isinstance(data.get("trayBattery"), bool):
+                self.set_tray_battery(data["trayBattery"])
+
+    def set_tray_battery(self, enabled: bool) -> None:
+        self.show_battery = bool(enabled)
+        self._refresh_tray("")
+
+    def _refresh_tray(self, name: str) -> None:
+        values = [b["value"] for b in self._battery if b.get("label") != "充电盒"]
+        value = min(values) if values else None
+        dark = not system_is_light()
+        self.tray.setIcon(make_tray_icon(value if (self.show_battery and value is not None) else None))
+
+        parts = [name] if name else ["NEXTBuds"]
+        for item in self._battery:
+            parts.append(f"{item['label']} {item['value']}%")
+        self.tray.setToolTip(" · ".join(parts))
 
     def quit(self) -> None:
         self.hotkeys.unregister_all()

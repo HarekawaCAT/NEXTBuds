@@ -36,9 +36,18 @@ class MockBridge:
         self._snapshot = copy.deepcopy(SNAPSHOT)
         self._connected = True
         self.on_send = None
+        self._listeners = []
         self.on_hotkey = None
+        self.on_tray_battery = None
         self.on_open_settings = None
         self.on_quit = None
+
+    def add_listener(self, callback) -> None:
+        self._listeners.append(callback)
+
+    def _broadcast(self, text: str) -> None:
+        for callback in list(self._listeners):
+            callback(text)
 
     def handle(self, method: str, args: list[str]) -> None:
         handler = getattr(self, f"_do_{method}", None)
@@ -54,6 +63,10 @@ class MockBridge:
     def _do_quit(self, *_):
         if self.on_quit:
             self.on_quit()
+
+    def _do_setTrayBattery(self, value):
+        if self.on_tray_battery:
+            self.on_tray_battery(str(value).lower() in ("1", "true", "on"))
 
     def _do_getSnapshot(self, *_):
         self.push()
@@ -87,9 +100,7 @@ class MockBridge:
         log.info("setTheme %s", mode)
 
     def push(self) -> None:
-        if self.on_send:
-            self.on_send(json.dumps(self._snapshot, ensure_ascii=False))
+        self._broadcast(json.dumps(self._snapshot, ensure_ascii=False))
 
     def notify(self, text: str) -> None:
-        if self.on_send:
-            self.on_send(json.dumps({"toast": text}, ensure_ascii=False))
+        self._broadcast(json.dumps({"toast": text}, ensure_ascii=False))

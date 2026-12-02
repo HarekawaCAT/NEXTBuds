@@ -2183,7 +2183,7 @@
       <div class="field">
         <div>
           <div class="field-label">检查更新</div>
-          <div class="field-desc">当前版本 v0.1.2</div>
+          <div class="field-desc">当前版本 v0.1.3</div>
         </div>
         <button class="btn" id="checkUpdate">检查更新</button>
       </div>
@@ -2261,7 +2261,7 @@
         </div>
         <div class="about-meta">
           <div class="about-name">NEXTBuds</div>
-          <div class="about-ver">v0.1.2</div>
+          <div class="about-ver">v0.1.3</div>
           <div class="about-by">By Harekawa CAT</div>
         </div>
       </div>
@@ -2774,7 +2774,7 @@
         ['protocol', 'Apple AAP'],
         ['anc', '不支持']
       ] },
-    { key: 'noanc', meta: 'AA:A8:08:10:D5:97 · RFCOMM ch.1', proto: '华为私有 SPP', fw: '2.0.1.208', anc: false, aware: false, levels: false, voice: false, ear: true, active: false,
+    { key: 'noanc', meta: 'AA:A8:08:10:D5:97 · RFCOMM ch.1', proto: '华为私有 SPP', fw: '2.0.1.308', anc: false, aware: false, levels: false, voice: false, ear: true, active: false,
       fields: [
         ['bluetooth_address', 'AA:A8:08:10:D5:97'],
         ['hardware_ver', 'HL1CLIP2M'],
@@ -2837,39 +2837,8 @@
       </div>
       <div class="field">
         <div>
-          <div class="field-label">手势设置</div>
-          <div class="field-desc">长按、首选模式、滑动手势</div>
-        </div>
-        <button class="row-expand" data-target="gesture-${d.key}" aria-expanded="false" aria-label="手势设置">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>
-        </button>
-      </div>
-      <div class="sub-panel" id="gesture-${d.key}" hidden>
-        <table class="gesture-table">
-          <thead>
-            <tr><th></th><th>左侧</th><th>右侧</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>长按</td>
-              <td><select class="select" aria-label="左耳长按">${LONG_OPTS}</select></td>
-              <td><select class="select" aria-label="右耳长按">${LONG_OPTS}</select></td>
-            </tr>
-            <tr>
-              <td>首选模式</td>
-              <td colspan="2"><select class="select" aria-label="首选模式">${CYCLE_OPTS}</select></td>
-            </tr>
-            <tr>
-              <td>滑动手势</td>
-              <td colspan="2"><select class="select" aria-label="滑动手势">${SWIPE_OPTS}</select></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="field">
-        <div>
-          <div class="field-label">声音设置</div>
-          <div class="field-desc">音质偏好与均衡器</div>
+          <div class="field-label">音质偏好</div>
+          <div class="field-desc">选择优先音质还是连接质量</div>
         </div>
         <button class="row-expand" data-target="sound-${d.key}" aria-expanded="false" aria-label="声音设置">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l4 4 4-4"/></svg>
@@ -2888,10 +2857,6 @@
               <span>优先考虑连接质量<span class="desc">设备将优先使用具有更好压缩比的音频编解码器，如 AAC。</span></span>
             </label>
           </div>
-        </div>
-        <div class="field">
-          <div class="field-label">均衡器预设</div>
-          <select class="select" aria-label="均衡器预设">${EQ_OPTS}</select>
         </div>
       </div>
       <div class="field">
@@ -3098,6 +3063,16 @@
     });
   });
 
+  settingsWin.addEventListener('click', (e) => {
+    const slot = e.target.closest('#devCards .anc-slot');
+    if (slot && !slot.disabled) {
+      NB.call('setAncMode', slot.dataset.mode);
+      return;
+    }
+    const chip = e.target.closest('#devCards .levels .chip');
+    if (chip) NB.call('setAncLevel', chip.dataset.level);
+  });
+
   settingsWin.querySelectorAll('.switch').forEach((btn) => {
     btn.addEventListener('click', () => {
       const on = btn.getAttribute('aria-checked') !== 'true';
@@ -3107,6 +3082,7 @@
       if (key === 'showBattery') {
         generalSettings.showBattery = on;
         updateTrayBattery();
+        NB.call('setTrayBattery', String(on));
       } else if (key === 'trayHidden') {
         generalSettings.trayHidden = on;
         trayBtn.hidden = on;
@@ -3409,6 +3385,28 @@
       if (data.stateKey && STATES[data.stateKey]) applyState(data.stateKey);
       if (typeof data.connected === 'boolean' && !data.stateKey) {
         runtimeAnc.engine = true;
+        document
+          .querySelectorAll('#devCards [data-dev]:not([data-dev="connected"])')
+          .forEach((node) => node.remove());
+        document.querySelectorAll('#devCards .anc-slot').forEach((btn) => {
+          btn.setAttribute('aria-pressed', String(btn.dataset.mode === data.ancMode));
+        });
+        const settingsLevels = document.querySelector('#devCards .levels');
+        if (settingsLevels) {
+          const levels = data.levels || [];
+          if (levels.length && data.ancMode !== 'off') {
+            settingsLevels.style.display = 'flex';
+            settingsLevels.innerHTML = levels
+              .map(
+                (item) =>
+                  `<button class="chip" data-level="${item.value}" aria-pressed="${item.value === data.level}">${item.label}</button>`,
+              )
+              .join('');
+          } else {
+            settingsLevels.style.display = 'none';
+            settingsLevels.innerHTML = '';
+          }
+        }
         root.dataset.state = data.connected ? (data.charging ? 'charging' : 'connected') : 'disconnected';
       }
       if (Array.isArray(data.battery) && data.battery.length) {

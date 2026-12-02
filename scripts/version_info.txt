@@ -16,12 +16,12 @@ VSVersionInfo(
         [
           StringStruct('CompanyName', 'Harekawa CAT'),
           StringStruct('FileDescription', 'NEXTBuds'),
-          StringStruct('FileVersion', '0.1.2'),
+          StringStruct('FileVersion', '0.1.3'),
           StringStruct('InternalName', 'NEXTBuds'),
           StringStruct('LegalCopyright', 'GPL-3.0'),
           StringStruct('OriginalFilename', 'NEXTBuds.exe'),
           StringStruct('ProductName', 'NEXTBuds'),
-          StringStruct('ProductVersion', '0.1.2'),
+          StringStruct('ProductVersion', '0.1.3'),
         ]
       )
     ]),
