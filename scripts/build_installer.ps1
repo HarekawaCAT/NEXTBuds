@@ -2,7 +2,7 @@
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-$version = "0.1.1"
+$version = "0.1.2"
 $iscc = @(
     "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
     "C:\Program Files (x86)\Inno Setup 6\ISCC.exe",

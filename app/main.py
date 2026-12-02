@@ -86,6 +86,30 @@ def setup_portable_storage(app: QApplication) -> None:
     log.info("便携模式：数据目录 %s", data)
 
 
+def log_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        base = Path(sys.executable).parent
+        if (base / "portable.marker").exists():
+            return base / "data"
+        return Path(os.environ.get("LOCALAPPDATA", str(base))) / "NEXTBuds"
+    return Path(__file__).resolve().parent.parent / "logs"
+
+
+def setup_logging() -> None:
+    handlers = [logging.StreamHandler()]
+    try:
+        directory = log_dir()
+        directory.mkdir(parents=True, exist_ok=True)
+        handlers.append(logging.FileHandler(directory / "nextbuds.log", encoding="utf-8"))
+    except OSError:
+        pass
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=handlers,
+    )
+
+
 def exec_app(loop) -> int:
     with loop:
         loop.run_forever()
@@ -309,6 +333,8 @@ class TrayApp:
         for name, combo in DEFAULT_HOTKEYS.items():
             self.hotkeys.register(name, combo)
         self.bridge.on_hotkey = self._on_hotkey_request
+        self.bridge.on_open_settings = self.open_settings
+        self.bridge.on_quit = self.quit
 
     @property
     def panel(self) -> PanelWindow:
@@ -588,7 +614,7 @@ def main() -> int:
     parser.add_argument("--page", choices=["panel", "settings"], default="settings")
     args = parser.parse_args()
 
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    setup_logging()
 
     QApplication.setAttribute(Qt.AA_ShareOpenGLContexts, True)
     app = QApplication(sys.argv)
@@ -642,6 +668,13 @@ def main() -> int:
         bridge = MockBridge()
 
     tray = TrayApp(app, bridge)
+
+    if args.engine == "auto" and isinstance(bridge, MockBridge):
+        log.warning("未检测到受支持的耳机，使用演示数据")
+        QTimer.singleShot(
+            2000,
+            lambda: tray.tray.showMessage("NEXTBuds", "未检测到受支持的耳机，界面为演示数据"),
+        )
     if args.panel:
         tray.panel.show()
     if args.settings:

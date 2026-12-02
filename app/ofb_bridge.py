@@ -96,6 +96,8 @@ class OfbBridge:
         self._last_snapshot = ""
         self._polls = 0
         self._warned = False
+        self.on_open_settings = None
+        self.on_quit = None
 
         self._loop = loop or asyncio.get_event_loop()
         self._task = self._loop.create_task(self._run())
@@ -175,6 +177,16 @@ class OfbBridge:
             await self._manager.set_property("anc", "level", level)
             await asyncio.sleep(1)
             await self._refresh_anc()
+            return
+
+        if method == "openSettings":
+            if self.on_open_settings:
+                self.on_open_settings()
+            return
+
+        if method == "quit":
+            if self.on_quit:
+                self.on_quit()
             return
 
         if method == "setConnected":

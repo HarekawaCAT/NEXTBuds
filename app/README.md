@@ -137,8 +137,8 @@ $env:QT_QPA_PLATFORM="offscreen"
 | 文件 | 说明 | 体积 |
 |---|---|---|
 | `dist/NEXTBuds/NEXTBuds.exe` | onedir 主程序 | — |
-| `dist/NEXTBuds-0.1.1-portable-win64.zip` | **便携版**，解压即用 | ~193 MB |
-| `dist/installer/NEXTBuds-0.1.1-setup.exe` | **安装版**（Inno Setup） | ~128 MB |
+| `dist/NEXTBuds-0.1.2-portable-win64.zip` | **便携版**，解压即用 | ~193 MB |
+| `dist/installer/NEXTBuds-0.1.2-setup.exe` | **安装版**（Inno Setup） | ~128 MB |
 
 一键全部构建：
 
@@ -166,7 +166,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1
 dist\NEXTBuds.exe --smoke --page panel      # exit 0，生成 data/profile、data/cache
 
 # 安装版（静默安装 → 运行 → 卸载）
-NEXTBuds-0.1.1-setup.exe /VERYSILENT /DIR=...
+NEXTBuds-0.1.2-setup.exe /VERYSILENT /DIR=...
 unins000.exe /VERYSILENT                     # exit 0，目录被清理
 ```
 

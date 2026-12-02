@@ -37,6 +37,8 @@ class MockBridge:
         self._connected = True
         self.on_send = None
         self.on_hotkey = None
+        self.on_open_settings = None
+        self.on_quit = None
 
     def handle(self, method: str, args: list[str]) -> None:
         handler = getattr(self, f"_do_{method}", None)
@@ -44,6 +46,14 @@ class MockBridge:
             log.warning("未知方法：%s", method)
             return
         handler(*args)
+
+    def _do_openSettings(self, *_):
+        if self.on_open_settings:
+            self.on_open_settings()
+
+    def _do_quit(self, *_):
+        if self.on_quit:
+            self.on_quit()
 
     def _do_getSnapshot(self, *_):
         self.push()
